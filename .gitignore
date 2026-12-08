@@ -1,0 +1,49 @@
+# === Carpetas generadas por Unity ===
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/Assets/AssetStoreTools*
+
+# === IDEs y compilación C# ===
+/.vs/
+/.vscode/
+/.idea/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# === Sistema operativo (macOS) ===
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# === Archivos locales / soporte que no conviene subir al repo ===
+arbol.txt
+AGENTS.md
+CLAUDE.md
+SPEC_MVP.md
+GDD - Night Cast _1_.pdf
+
+# === Imágenes sin usar en Resources/Art ===
+Assets/Resources/Art/Gemini_Generated_Image_*
