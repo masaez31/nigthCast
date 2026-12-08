@@ -24,7 +24,7 @@ namespace NightCast.Runtime
         public static Sprite LoadSprite(string resourcePath, bool pointFilter = false)
         {
             if (string.IsNullOrEmpty(resourcePath)) return null;
-            if (_spriteCache.TryGetValue(resourcePath, out Sprite cached)) return cached;
+            if (_spriteCache.TryGetValue(resourcePath, out Sprite cached) && cached != null) return cached;
 
             Sprite sp = Resources.Load<Sprite>(resourcePath);
             if (sp == null)
@@ -140,7 +140,7 @@ namespace NightCast.Runtime
             return img;
         }
 
-        public static RectTransform CreateHudBg(string name, Transform parent, float anchorX, float anchorY, Vector2 anchoredPos, Vector2 size, Color? bgColor = null, Color? borderColor = null)
+        public static RectTransform CreateHudBg(string name, Transform parent, float anchorX, float anchorY, Vector2 anchoredPos, Vector2 size, Color? bgColor = null, Color? borderColor = null, bool raycast = false)
         {
             GameObject obj = new GameObject(name);
             RectTransform rect = obj.AddComponent<RectTransform>();
@@ -153,6 +153,7 @@ namespace NightCast.Runtime
 
             Image img = obj.AddComponent<Image>();
             img.color = bgColor ?? new Color(0.03f, 0.06f, 0.13f, 0.78f);
+            img.raycastTarget = raycast;
 
             if (borderColor.HasValue)
             {
@@ -204,9 +205,9 @@ namespace NightCast.Runtime
             Button btn = obj.AddComponent<Button>();
 
             ColorBlock cb = btn.colors;
-            cb.normalColor = Color.white;
-            cb.highlightedColor = new Color(1.16f, 1.16f, 1.16f, 1f);
-            cb.pressedColor = new Color(0.82f, 0.88f, 0.96f, 1f);
+            cb.normalColor = new Color(0.92f, 0.94f, 0.98f, 1f);
+            cb.highlightedColor = Color.white;
+            cb.pressedColor = new Color(0.76f, 0.84f, 0.94f, 1f);
             cb.disabledColor = new Color(0.45f, 0.45f, 0.48f, 0.7f);
             btn.colors = cb;
 

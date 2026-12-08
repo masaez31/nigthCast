@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using NightCast.Core.Events;
 
 namespace NightCast.Juice
 {
@@ -21,10 +22,16 @@ namespace NightCast.Juice
         private Vector2 _tensionBarOriginalPos;
 
         private RectTransform _fishingScreen;
+        private RectTransform _vfxRoot;
         private RectTransform _shakeTarget;
         private Vector2 _shakeBasePos;
         private float _shakeTime = 0f;
         private float _shakeMagnitude = 0f;
+
+        private EventBinding<ScreenShakeEvent> _shakeBinding;
+        private EventBinding<LightningFlashEvent> _lightningBinding;
+        private EventBinding<RainStateChangedEvent> _rainBinding;
+        private bool _eventsRegistered;
 
         private Font _defaultFont;
 
@@ -70,18 +77,55 @@ namespace NightCast.Juice
         }
         private readonly List<SplashParticle> _splashes = new List<SplashParticle>();
 
+        private void Awake()
+        {
+            _shakeBinding = new EventBinding<ScreenShakeEvent>(e => TriggerScreenShake(e.Duration, e.Magnitude));
+            _lightningBinding = new EventBinding<LightningFlashEvent>(TriggerLightningFlash);
+            _rainBinding = new EventBinding<RainStateChangedEvent>(e => SetRainActive(e.Active));
+        }
+
+        private void OnEnable()
+        {
+            if (_eventsRegistered || _shakeBinding == null) return;
+            EventBus<ScreenShakeEvent>.Register(_shakeBinding);
+            EventBus<LightningFlashEvent>.Register(_lightningBinding);
+            EventBus<RainStateChangedEvent>.Register(_rainBinding);
+            _eventsRegistered = true;
+        }
+
+        private void OnDisable()
+        {
+            UnregisterEvents();
+        }
+
+        private void OnDestroy()
+        {
+            UnregisterEvents();
+        }
+
+        private void UnregisterEvents()
+        {
+            if (!_eventsRegistered) return;
+            EventBus<ScreenShakeEvent>.Deregister(_shakeBinding);
+            EventBus<LightningFlashEvent>.Deregister(_lightningBinding);
+            EventBus<RainStateChangedEvent>.Deregister(_rainBinding);
+            _eventsRegistered = false;
+        }
+
         public void Init(
             RectTransform tensionBar,
             Image tensionFill,
             RectTransform fishingScreen,
             RectTransform rodLayerParent,
             RectTransform weatherLayerParent,
-            Font font)
+            Font font,
+            RectTransform vfxLayerParent = null)
         {
             _tensionBarRect = tensionBar;
             _tensionFillImage = tensionFill;
             _tensionBarOriginalPos = tensionBar.anchoredPosition;
             _fishingScreen = fishingScreen;
+            _vfxRoot = vfxLayerParent != null ? vfxLayerParent : fishingScreen;
             _shakeTarget = fishingScreen;
             _shakeBasePos = fishingScreen.anchoredPosition;
             _defaultFont = font;
@@ -371,13 +415,14 @@ namespace NightCast.Juice
 
         public void SpawnSplashBurst(Vector2 pos, int count = 10, Color? tint = null)
         {
-            if (_fishingScreen == null) return;
+            RectTransform targetRoot = _vfxRoot != null ? _vfxRoot : _fishingScreen;
+            if (targetRoot == null) return;
             Color col = tint ?? new Color(0.76f, 0.94f, 1f, 0.90f);
             for (int i = 0; i < count; i++)
             {
                 var obj = new GameObject("SplashDrop");
                 var rect = obj.AddComponent<RectTransform>();
-                rect.SetParent(_fishingScreen, false);
+                rect.SetParent(targetRoot, false);
                 rect.anchorMin = new Vector2(0.5f, 0.5f);
                 rect.anchorMax = new Vector2(0.5f, 0.5f);
                 rect.anchoredPosition = pos + Random.insideUnitCircle * 10f;
@@ -401,10 +446,11 @@ namespace NightCast.Juice
 
         public void SpawnFloatingText(string message, Color color, Vector2 startPos, int fontSize = 46, float duration = 2.3f)
         {
-            if (_fishingScreen == null) return;
+            RectTransform targetRoot = _vfxRoot != null ? _vfxRoot : _fishingScreen;
+            if (targetRoot == null) return;
             GameObject obj = new GameObject("FloatingText");
             RectTransform rect = obj.AddComponent<RectTransform>();
-            rect.SetParent(_fishingScreen, false);
+            rect.SetParent(targetRoot, false);
             rect.anchorMin = new Vector2(0.5f, 0.5f);
             rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.pivot = new Vector2(0.5f, 0.5f);
@@ -436,7 +482,7 @@ namespace NightCast.Juice
 
         private void Update()
         {
-            float dt = Time.deltaTime;
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
 
             // Screen Shake
             if (_shakeTarget != null)
