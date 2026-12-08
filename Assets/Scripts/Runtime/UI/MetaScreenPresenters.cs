@@ -22,6 +22,7 @@ namespace NightCast.Runtime.UI
         private readonly Text _statsText;
         private readonly Text _descText;
         private readonly Button _actionBtn;
+        private readonly RectTransform _actionBtnRect;
         private readonly Image _actionBtnImage;
         private readonly Outline _actionBtnOutline;
         private readonly Text _actionBtnText;
@@ -67,10 +68,11 @@ namespace NightCast.Runtime.UI
             _descText.color = new Color(0.76f, 0.86f, 0.95f);
 
             _actionBtn = UIHelper.CreateButton("ActionBtn", Root, "", font, new Vector2(btnX, 0f), new Vector2(btnW, 60f), new Vector2(0.5f, 0.5f), 20);
-            _actionBtnImage = _actionBtn.GetComponent<Image>();
+            _actionBtn.TryGetComponent(out _actionBtnRect);
+            _actionBtn.TryGetComponent(out _actionBtnImage);
             _actionBtnText = _actionBtn.GetComponentInChildren<Text>();
             UIHelper.StyleButton(_actionBtn, new Color(0.14f, 0.34f, 0.54f), new Color(0.45f, 0.88f, 1f));
-            _actionBtnOutline = _actionBtn.GetComponent<Outline>();
+            _actionBtn.TryGetComponent(out _actionBtnOutline);
             _actionBtn.onClick.AddListener(HandleClick);
 
             Root.gameObject.SetActive(false);
@@ -127,11 +129,14 @@ namespace NightCast.Runtime.UI
             _descText.rectTransform.anchoredPosition = new Vector2(_textX, -cardHeight * 0.28f);
             _descText.text = desc;
 
-            _actionBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(_btnX, 0f);
-            _actionBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(_btnW, buttonHeight);
+            if (_actionBtnRect != null)
+            {
+                _actionBtnRect.anchoredPosition = new Vector2(_btnX, 0f);
+                _actionBtnRect.sizeDelta = new Vector2(_btnW, buttonHeight);
+            }
             _actionBtn.interactable = buttonInteractable;
-            _actionBtnText.text = buttonLabel;
-            _actionBtnImage.color = buttonBg;
+            if (_actionBtnText != null) _actionBtnText.text = buttonLabel;
+            if (_actionBtnImage != null) _actionBtnImage.color = buttonBg;
             if (_actionBtnOutline != null) _actionBtnOutline.effectColor = buttonBorder;
             _currentClick = buttonInteractable ? onClick : null;
         }

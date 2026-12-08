@@ -82,6 +82,7 @@ namespace NightCast.Runtime.Fishing
 
         private bool _sessionActive;
         private bool _bossMusicPlaying;
+        private bool _loadoutDirty = true;
         private LureWorkState _lureState = LureWorkState.CreateInitial();
 
         public FishingSessionState State { get; private set; } = FishingSessionState.Idle;
@@ -182,7 +183,11 @@ namespace NightCast.Runtime.Fishing
             if (!_sessionActive || _playerState == null) return;
 
             float dt = CoreMath.Clamp(rawDeltaTime, 0f, FishingBalanceConfig.MaxDeltaTime);
-            _cachedLoadout = _playerState.GetEquippedLoadout();
+            if (_loadoutDirty)
+            {
+                _cachedLoadout = _playerState.GetEquippedLoadout();
+                _loadoutDirty = false;
+            }
 
             // 1. Ciclo Horario Nocturno (21:00 -> 06:00 AM)
             GameTimeHours += dt * FishingBalanceConfig.GameHoursPerSecond;
@@ -374,6 +379,7 @@ namespace NightCast.Runtime.Fishing
             int cur = compatible.IndexOf(_playerState.equippedBaitId);
             _playerState.equippedBaitId = compatible[(cur + 1) % compatible.Count];
             _cachedLoadout = _playerState.GetEquippedLoadout();
+            _loadoutDirty = false;
             _callbacks.OnPlaySfx("sfx_coin_shop", 0.45f, 1.25f);
             _callbacks.OnFloatingText("Cebo: " + _cachedLoadout.Bait.nombre, Color.cyan, new Vector2(-460, -260), 28, 1.5f);
         }
@@ -429,6 +435,7 @@ namespace NightCast.Runtime.Fishing
             RodJerkAnim = 0f;
             KayakX = 0f;
             _cachedLoadout = _playerState.GetEquippedLoadout();
+            _loadoutDirty = false;
 
             if (_modality.UsesSonar)
             {
@@ -774,6 +781,7 @@ namespace NightCast.Runtime.Fishing
             {
                 _currentNightStats.rodsBroken++;
                 _playerState.SetRodDurability(rod.id, 0f);
+                _loadoutDirty = true;
                 if (rod.costeReparacion >= FishingBalanceConfig.ExpensiveRodRepairThreshold)
                 {
                     _callbacks.OnExpensiveRodBroken();
@@ -804,6 +812,7 @@ namespace NightCast.Runtime.Fishing
                     ? FishingBalanceConfig.OptimalRodWearPerSec
                     : FishingBalanceConfig.MismatchRodWearPerSec);
                 _playerState.SetRodDurability(rod.id, rod.durabilidadActual - wear);
+                _loadoutDirty = true;
             }
 
             // Rocas sumergidas (Niveles 2 y 3)
@@ -961,6 +970,7 @@ namespace NightCast.Runtime.Fishing
             IsInRockZone = false;
             _physics.ResetTensionState();
             _cachedLoadout = _playerState.GetEquippedLoadout();
+            _loadoutDirty = false;
 
             if (_cachedLoadout.Rod.durabilidadActual <= 0.1f)
             {

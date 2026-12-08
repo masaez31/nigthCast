@@ -1,22 +1,26 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using NightCast.Core;
 using NightCast.Core.Events;
 
 namespace NightCast.Juice
 {
     /// <summary>
-    /// Gestor de Game Feel y VFX 2D (100% UnityEngine.UI, Zero-Inspector):
-    /// - Barra de tension con temblor y parpadeo (verde/ambar/rojo + alerta de tentaculo Eging)
-    /// - Starlite luminoso con halo y vibracion diferenciada (calma / toque / picada)
-    /// - Cana curvada parabolica multisegmento (se dobla de verdad segun la tension!)
-    /// - Textos flotantes con punch de escala
-    /// - Particulas de salpicaduras de agua
-    /// - Lluvia dinamica, relampagos y tinte del ciclo nocturno -> amanecer
-    /// - Temblor de pantalla (Screen Shake)
+    /// Gestor de Game Feel y VFX 2D (100% UnityEngine.UI, Zero-Inspector, Fase 3):
+    /// - Object Pooling pre-asignado para textos flotantes (10 slots) y salpicaduras (48 slots):
+    ///   cero Instantiate y cero Destroy durante el bucle de juego.
+    /// - Cana curvada parabolica multisegmento sin Outline x8 (reduccion 5x de vertices por frame).
+    /// - Starlite luminoso con halo, barra de tension, lluvia, relampagos y Screen Shake.
+    /// - Suscripcion limpia a EventBus en OnEnable/OnDisable/OnDestroy.
     /// </summary>
     public class FeedbackManager : MonoBehaviour
     {
+        private const int RodSegmentCount = 8;
+        private const int RainDropCount = 42;
+        private const int FloatingTextPoolSize = 10;
+        private const int SplashPoolSize = 48;
+
         private RectTransform _tensionBarRect;
         private Image _tensionFillImage;
         private Vector2 _tensionBarOriginalPos;
@@ -25,15 +29,16 @@ namespace NightCast.Juice
         private RectTransform _vfxRoot;
         private RectTransform _shakeTarget;
         private Vector2 _shakeBasePos;
-        private float _shakeTime = 0f;
-        private float _shakeMagnitude = 0f;
+        private float _shakeTime;
+        private float _shakeMagnitude;
 
+        private Font _defaultFont;
+
+        // EventBus bindings
         private EventBinding<ScreenShakeEvent> _shakeBinding;
         private EventBinding<LightningFlashEvent> _lightningBinding;
         private EventBinding<RainStateChangedEvent> _rainBinding;
         private bool _eventsRegistered;
-
-        private Font _defaultFont;
 
         // Starlite con halo luminoso
         private RectTransform _starliteRoot;
@@ -41,7 +46,6 @@ namespace NightCast.Juice
         private Image _starliteCore;
 
         // Cana curvada multisegmento (8 segmentos)
-        private const int RodSegmentCount = 8;
         private readonly RectTransform[] _rodSegments = new RectTransform[RodSegmentCount];
         private readonly Image[] _rodSegmentImages = new Image[RodSegmentCount];
         private Vector2 _currentRodTipLocal;
@@ -50,32 +54,39 @@ namespace NightCast.Juice
         // Efectos climaticos
         private Image _nightTintOverlay;
         private Image _lightningOverlay;
-        private float _lightningAlpha = 0f;
+        private float _lightningAlpha;
         private RectTransform _rainContainer;
-        private readonly List<RectTransform> _rainDrops = new List<RectTransform>();
-        private bool _rainEnabled = false;
+        private readonly List<RectTransform> _rainDrops = new List<RectTransform>(RainDropCount);
+        private bool _rainEnabled;
 
-        // Textos flotantes
-        private class FloatingText
+        // Pool fijo de textos flotantes (0 allocations en runtime)
+        private sealed class FloatingTextSlot
         {
-            public RectTransform rect;
-            public Text text;
-            public float lifeTime;
-            public float maxLife;
-            public float riseSpeed;
+            public RectTransform Rect;
+            public Text Text;
+            public float LifeTime;
+            public float MaxLife;
+            public float RiseSpeed;
+            public Color BaseColor;
+            public bool Active;
         }
-        private readonly List<FloatingText> _floatingTexts = new List<FloatingText>();
+        private readonly FloatingTextSlot[] _floatingTextPool = new FloatingTextSlot[FloatingTextPoolSize];
+        private int _floatingTextCursor;
 
-        // Particulas de salpicadura
-        private class SplashParticle
+        // Pool fijo de particulas de salpicadura (0 allocations en runtime)
+        private sealed class SplashSlot
         {
-            public RectTransform rect;
-            public Image img;
-            public Vector2 velocity;
-            public float life;
-            public float maxLife;
+            public RectTransform Rect;
+            public Image Img;
+            public Vector2 Velocity;
+            public float Life;
+            public float MaxLife;
+            public Color BaseColor;
+            public bool Active;
         }
-        private readonly List<SplashParticle> _splashes = new List<SplashParticle>();
+        private readonly SplashSlot[] _splashPool = new SplashSlot[SplashPoolSize];
+        private int _splashCursor;
+        private bool _poolsBuilt;
 
         private void Awake()
         {
@@ -123,16 +134,27 @@ namespace NightCast.Juice
         {
             _tensionBarRect = tensionBar;
             _tensionFillImage = tensionFill;
-            _tensionBarOriginalPos = tensionBar.anchoredPosition;
+            _tensionBarOriginalPos = tensionBar != null ? tensionBar.anchoredPosition : Vector2.zero;
             _fishingScreen = fishingScreen;
             _vfxRoot = vfxLayerParent != null ? vfxLayerParent : fishingScreen;
             _shakeTarget = fishingScreen;
-            _shakeBasePos = fishingScreen.anchoredPosition;
+            _shakeBasePos = fishingScreen != null ? fishingScreen.anchoredPosition : Vector2.zero;
             _defaultFont = font;
 
-            BuildCurvedRod(rodLayerParent);
-            BuildStarlite(rodLayerParent);
-            BuildWeatherOverlays(weatherLayerParent);
+            if (rodLayerParent != null)
+            {
+                BuildCurvedRod(rodLayerParent);
+                BuildStarlite(rodLayerParent);
+            }
+            if (weatherLayerParent != null)
+            {
+                BuildWeatherOverlays(weatherLayerParent);
+            }
+            if (_vfxRoot != null && !_poolsBuilt)
+            {
+                BuildVfxPools(_vfxRoot);
+                _poolsBuilt = true;
+            }
         }
 
         private void BuildCurvedRod(RectTransform parent)
@@ -149,10 +171,6 @@ namespace NightCast.Juice
                 var img = segObj.AddComponent<Image>();
                 img.raycastTarget = false;
                 img.color = Color.Lerp(new Color(0.28f, 0.22f, 0.16f), new Color(0.18f, 0.26f, 0.34f), i / (float)(RodSegmentCount - 1));
-
-                var outline = segObj.AddComponent<Outline>();
-                outline.effectColor = new Color(0.03f, 0.05f, 0.08f, 0.85f);
-                outline.effectDistance = new Vector2(1f, -1f);
 
                 _rodSegments[i] = rect;
                 _rodSegmentImages[i] = img;
@@ -195,7 +213,6 @@ namespace NightCast.Juice
 
         private void BuildWeatherOverlays(RectTransform parent)
         {
-            // Tinte dinamico de ciclo nocturno (noche -> amanecer)
             var tintObj = new GameObject("NightCycleTint");
             var tintRect = tintObj.AddComponent<RectTransform>();
             tintRect.SetParent(parent, false);
@@ -207,7 +224,6 @@ namespace NightCast.Juice
             _nightTintOverlay.color = new Color(0f, 0f, 0f, 0f);
             _nightTintOverlay.raycastTarget = false;
 
-            // Contenedor de lluvia
             var rainObj = new GameObject("RainLayer");
             _rainContainer = rainObj.AddComponent<RectTransform>();
             _rainContainer.SetParent(parent, false);
@@ -216,7 +232,7 @@ namespace NightCast.Juice
             _rainContainer.offsetMin = Vector2.zero;
             _rainContainer.offsetMax = Vector2.zero;
 
-            for (int i = 0; i < 42; i++)
+            for (int i = 0; i < RainDropCount; i++)
             {
                 var d = new GameObject("Rain_" + i);
                 var r = d.AddComponent<RectTransform>();
@@ -233,7 +249,6 @@ namespace NightCast.Juice
             }
             _rainContainer.gameObject.SetActive(false);
 
-            // Flash de relampago
             var flashObj = new GameObject("LightningFlash");
             var flashRect = flashObj.AddComponent<RectTransform>();
             flashRect.SetParent(parent, false);
@@ -244,6 +259,87 @@ namespace NightCast.Juice
             _lightningOverlay = flashObj.AddComponent<Image>();
             _lightningOverlay.color = new Color(0.85f, 0.93f, 1f, 0f);
             _lightningOverlay.raycastTarget = false;
+        }
+
+        private void BuildVfxPools(RectTransform parent)
+        {
+            for (int i = 0; i < SplashPoolSize; i++)
+            {
+                var obj = new GameObject("SplashPool_" + i);
+                var rect = obj.AddComponent<RectTransform>();
+                rect.SetParent(parent, false);
+                rect.anchorMin = new Vector2(0.5f, 0.5f);
+                rect.anchorMax = new Vector2(0.5f, 0.5f);
+                var img = obj.AddComponent<Image>();
+                img.raycastTarget = false;
+                obj.SetActive(false);
+
+                _splashPool[i] = new SplashSlot
+                {
+                    Rect = rect,
+                    Img = img,
+                    Active = false
+                };
+            }
+
+            for (int i = 0; i < FloatingTextPoolSize; i++)
+            {
+                var obj = new GameObject("FloatingTextPool_" + i);
+                var rect = obj.AddComponent<RectTransform>();
+                rect.SetParent(parent, false);
+                rect.anchorMin = new Vector2(0.5f, 0.5f);
+                rect.anchorMax = new Vector2(0.5f, 0.5f);
+                rect.pivot = new Vector2(0.5f, 0.5f);
+                rect.sizeDelta = new Vector2(1100f, 120f);
+
+                var txt = obj.AddComponent<Text>();
+                txt.font = _defaultFont;
+                txt.fontStyle = FontStyle.Bold;
+                txt.alignment = TextAnchor.MiddleCenter;
+                txt.raycastTarget = false;
+
+                var outline = obj.AddComponent<Outline>();
+                outline.effectColor = Color.black;
+                outline.effectDistance = new Vector2(3f, -3f);
+
+                obj.SetActive(false);
+
+                _floatingTextPool[i] = new FloatingTextSlot
+                {
+                    Rect = rect,
+                    Text = txt,
+                    Active = false
+                };
+            }
+        }
+
+        public void ClearTransientVfx()
+        {
+            for (int i = 0; i < _splashPool.Length; i++)
+            {
+                var sp = _splashPool[i];
+                if (sp != null && sp.Active)
+                {
+                    sp.Active = false;
+                    if (sp.Rect != null) sp.Rect.gameObject.SetActive(false);
+                }
+            }
+
+            for (int i = 0; i < _floatingTextPool.Length; i++)
+            {
+                var ft = _floatingTextPool[i];
+                if (ft != null && ft.Active)
+                {
+                    ft.Active = false;
+                    if (ft.Rect != null) ft.Rect.gameObject.SetActive(false);
+                }
+            }
+
+            _shakeTime = 0f;
+            _shakeMagnitude = 0f;
+            if (_shakeTarget != null) _shakeTarget.anchoredPosition = _shakeBasePos;
+            _lightningAlpha = 0f;
+            if (_lightningOverlay != null) _lightningOverlay.color = new Color(0.88f, 0.94f, 1f, 0f);
         }
 
         public void SetRodStyleColor(Color buttColor, Color tipColor)
@@ -257,15 +353,10 @@ namespace NightCast.Juice
             }
         }
 
-        /// <summary>
-        /// Actualiza la cana curvada parabolica desde la base (manos del pescador) hasta la puntera.
-        /// bendAmount: negativo = cargando atras, 0 = reposo, +0.1..+1.0 = combada por lucha/tension.
-        /// </summary>
         public void UpdateCurvedRod(Vector2 basePos, float length, float baseAngleDeg, float bendAmount, float jerkOffsetDeg)
         {
             float rad = (baseAngleDeg + jerkOffsetDeg) * Mathf.Deg2Rad;
             Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
-            // Normal perpendicular hacia abajo/izquierda (hacia el mar)
             Vector2 bendDir = new Vector2(-Mathf.Sin(rad), Mathf.Cos(rad));
 
             Vector2 p0 = basePos;
@@ -305,14 +396,17 @@ namespace NightCast.Juice
         {
             if (_starliteRoot != null)
             {
-                _starliteRoot.gameObject.SetActive(active);
+                if (_starliteRoot.gameObject.activeSelf != active)
+                {
+                    _starliteRoot.gameObject.SetActive(active);
+                }
                 if (active) _starliteRoot.anchoredPosition = _currentRodTipLocal;
             }
         }
 
         public void UpdateStarlite(bool isNibbling, bool isBiting)
         {
-            if (_starliteRoot == null || !_starliteRoot.gameObject.activeInHierarchy) return;
+            if (_starliteRoot == null || !_starliteRoot.gameObject.activeInHierarchy || _starliteCore == null || _starliteGlow == null) return;
 
             if (isBiting)
             {
@@ -388,16 +482,11 @@ namespace NightCast.Juice
             TriggerScreenShake(0.25f, 9f);
         }
 
-        /// <summary>
-        /// Tinte atmosferico sutil segun la hora nocturna (21:00 -> 06:00 AM).
-        /// </summary>
         public void UpdateNightCycleTint(float gameHours, bool isFullMoon)
         {
             if (_nightTintOverlay == null) return;
-            // gameHours va de 21.0 a 30.0 (06:00 AM)
             if (gameHours >= 28.5f)
             {
-                // Pre-amanecer calido ambar/rosa entre 04:30 y 06:00 AM
                 float t = Mathf.InverseLerp(28.5f, 30.0f, gameHours);
                 _nightTintOverlay.color = new Color(1.0f, 0.55f, 0.30f, t * 0.24f);
             }
@@ -407,7 +496,6 @@ namespace NightCast.Juice
             }
             else
             {
-                // Profundidad de medianoche sutil
                 float mid = 1f - Mathf.Abs((gameHours - 25f) / 4f);
                 _nightTintOverlay.color = new Color(0.02f, 0.04f, 0.12f, Mathf.Clamp01(mid) * 0.10f);
             }
@@ -415,87 +503,98 @@ namespace NightCast.Juice
 
         public void SpawnSplashBurst(Vector2 pos, int count = 10, Color? tint = null)
         {
-            RectTransform targetRoot = _vfxRoot != null ? _vfxRoot : _fishingScreen;
-            if (targetRoot == null) return;
+            if (!_poolsBuilt) return;
             Color col = tint ?? new Color(0.76f, 0.94f, 1f, 0.90f);
-            for (int i = 0; i < count; i++)
+            int spawnCount = Mathf.Min(count, SplashPoolSize);
+
+            for (int i = 0; i < spawnCount; i++)
             {
-                var obj = new GameObject("SplashDrop");
-                var rect = obj.AddComponent<RectTransform>();
-                rect.SetParent(targetRoot, false);
-                rect.anchorMin = new Vector2(0.5f, 0.5f);
-                rect.anchorMax = new Vector2(0.5f, 0.5f);
-                rect.anchoredPosition = pos + Random.insideUnitCircle * 10f;
+                SplashSlot slot = AcquireSplashSlot();
+                if (slot == null || slot.Rect == null || slot.Img == null) break;
+
                 float sz = Random.Range(6f, 13f);
-                rect.sizeDelta = new Vector2(sz, sz);
-
-                var img = obj.AddComponent<Image>();
-                img.color = col;
-                img.raycastTarget = false;
-
-                _splashes.Add(new SplashParticle
-                {
-                    rect = rect,
-                    img = img,
-                    velocity = new Vector2(Random.Range(-150f, 150f), Random.Range(110f, 290f)),
-                    life = 0f,
-                    maxLife = Random.Range(0.45f, 0.85f)
-                });
+                slot.Rect.anchoredPosition = pos + Random.insideUnitCircle * 10f;
+                slot.Rect.sizeDelta = new Vector2(sz, sz);
+                slot.BaseColor = col;
+                slot.Img.color = col;
+                slot.Velocity = new Vector2(Random.Range(-150f, 150f), Random.Range(110f, 290f));
+                slot.Life = 0f;
+                slot.MaxLife = Random.Range(0.45f, 0.85f);
+                slot.Active = true;
+                slot.Rect.gameObject.SetActive(true);
             }
         }
 
         public void SpawnFloatingText(string message, Color color, Vector2 startPos, int fontSize = 46, float duration = 2.3f)
         {
-            RectTransform targetRoot = _vfxRoot != null ? _vfxRoot : _fishingScreen;
-            if (targetRoot == null) return;
-            GameObject obj = new GameObject("FloatingText");
-            RectTransform rect = obj.AddComponent<RectTransform>();
-            rect.SetParent(targetRoot, false);
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = startPos;
-            rect.sizeDelta = new Vector2(1100, 120);
+            if (!_poolsBuilt || string.IsNullOrEmpty(message)) return;
 
-            Text txt = obj.AddComponent<Text>();
-            txt.text = message;
-            txt.font = _defaultFont;
-            txt.fontSize = fontSize;
-            txt.fontStyle = FontStyle.Bold;
-            txt.color = color;
-            txt.alignment = TextAnchor.MiddleCenter;
-            txt.raycastTarget = false;
+            FloatingTextSlot slot = AcquireFloatingTextSlot();
+            if (slot == null || slot.Rect == null || slot.Text == null) return;
 
-            Outline outline = obj.AddComponent<Outline>();
-            outline.effectColor = Color.black;
-            outline.effectDistance = new Vector2(3, -3);
+            slot.Rect.anchoredPosition = startPos;
+            slot.Rect.localScale = Vector3.one * 1.35f;
+            slot.Text.text = message;
+            slot.Text.fontSize = fontSize;
+            slot.BaseColor = color;
+            slot.Text.color = color;
+            slot.LifeTime = 0f;
+            slot.MaxLife = Mathf.Max(0.2f, duration);
+            slot.RiseSpeed = 52f;
+            slot.Active = true;
+            slot.Rect.gameObject.SetActive(true);
+            slot.Rect.SetAsLastSibling();
+        }
 
-            _floatingTexts.Add(new FloatingText
+        private SplashSlot AcquireSplashSlot()
+        {
+            for (int i = 0; i < SplashPoolSize; i++)
             {
-                rect = rect,
-                text = txt,
-                lifeTime = 0f,
-                maxLife = duration,
-                riseSpeed = 52f
-            });
+                int idx = (_splashCursor + i) % SplashPoolSize;
+                if (!_splashPool[idx].Active)
+                {
+                    _splashCursor = (idx + 1) % SplashPoolSize;
+                    return _splashPool[idx];
+                }
+            }
+            SplashSlot recycled = _splashPool[_splashCursor];
+            _splashCursor = (_splashCursor + 1) % SplashPoolSize;
+            return recycled;
+        }
+
+        private FloatingTextSlot AcquireFloatingTextSlot()
+        {
+            for (int i = 0; i < FloatingTextPoolSize; i++)
+            {
+                int idx = (_floatingTextCursor + i) % FloatingTextPoolSize;
+                if (!_floatingTextPool[idx].Active)
+                {
+                    _floatingTextCursor = (idx + 1) % FloatingTextPoolSize;
+                    return _floatingTextPool[idx];
+                }
+            }
+            FloatingTextSlot recycled = _floatingTextPool[_floatingTextCursor];
+            _floatingTextCursor = (_floatingTextCursor + 1) % FloatingTextPoolSize;
+            return recycled;
         }
 
         private void Update()
         {
-            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            float dt = Mathf.Min(Time.deltaTime, FishingBalanceConfig.MaxDeltaTime);
 
             // Screen Shake
-            if (_shakeTarget != null)
+            if (_shakeTarget != null && _shakeTime > 0f)
             {
-                if (_shakeTime > 0f)
+                _shakeTime -= dt;
+                if (_shakeTime <= 0f)
                 {
-                    _shakeTime -= dt;
+                    _shakeTime = 0f;
+                    _shakeMagnitude = 0f;
+                    _shakeTarget.anchoredPosition = _shakeBasePos;
+                }
+                else
+                {
                     _shakeTarget.anchoredPosition = _shakeBasePos + Random.insideUnitCircle * _shakeMagnitude;
-                    if (_shakeTime <= 0f)
-                    {
-                        _shakeTarget.anchoredPosition = _shakeBasePos;
-                        _shakeMagnitude = 0f;
-                    }
                 }
             }
 
@@ -505,6 +604,7 @@ namespace NightCast.Juice
                 for (int i = 0; i < _rainDrops.Count; i++)
                 {
                     var r = _rainDrops[i];
+                    if (r == null) continue;
                     Vector2 p = r.anchoredPosition;
                     p.x -= 260f * dt;
                     p.y -= 920f * dt;
@@ -524,46 +624,52 @@ namespace NightCast.Juice
                 _lightningOverlay.color = new Color(0.88f, 0.94f, 1f, _lightningAlpha);
             }
 
-            // Floating Texts
-            for (int i = _floatingTexts.Count - 1; i >= 0; i--)
+            if (!_poolsBuilt) return;
+
+            // Pooled Floating Texts
+            for (int i = 0; i < FloatingTextPoolSize; i++)
             {
-                var ft = _floatingTexts[i];
-                ft.lifeTime += dt;
-                if (ft.lifeTime >= ft.maxLife)
+                var ft = _floatingTextPool[i];
+                if (!ft.Active) continue;
+
+                ft.LifeTime += dt;
+                if (ft.LifeTime >= ft.MaxLife)
                 {
-                    if (ft.rect != null) Destroy(ft.rect.gameObject);
-                    _floatingTexts.RemoveAt(i);
+                    ft.Active = false;
+                    if (ft.Rect != null) ft.Rect.gameObject.SetActive(false);
                 }
-                else if (ft.rect != null && ft.text != null)
+                else if (ft.Rect != null && ft.Text != null)
                 {
-                    ft.rect.anchoredPosition += Vector2.up * ft.riseSpeed * dt;
-                    float punch = ft.lifeTime < 0.14f ? Mathf.Lerp(1.35f, 1.0f, ft.lifeTime / 0.14f) : 1.0f;
-                    ft.rect.localScale = Vector3.one * punch;
-                    float alpha = ft.lifeTime > ft.maxLife * 0.65f
-                        ? Mathf.InverseLerp(ft.maxLife, ft.maxLife * 0.65f, ft.lifeTime)
+                    ft.Rect.anchoredPosition += Vector2.up * (ft.RiseSpeed * dt);
+                    float punch = ft.LifeTime < 0.14f ? Mathf.Lerp(1.35f, 1.0f, ft.LifeTime / 0.14f) : 1.0f;
+                    ft.Rect.localScale = Vector3.one * punch;
+                    float alpha = ft.LifeTime > ft.MaxLife * 0.65f
+                        ? Mathf.InverseLerp(ft.MaxLife, ft.MaxLife * 0.65f, ft.LifeTime)
                         : 1f;
-                    Color c = ft.text.color;
-                    ft.text.color = new Color(c.r, c.g, c.b, alpha);
+                    Color c = ft.BaseColor;
+                    ft.Text.color = new Color(c.r, c.g, c.b, alpha * c.a);
                 }
             }
 
-            // Splash Particles
-            for (int i = _splashes.Count - 1; i >= 0; i--)
+            // Pooled Splash Particles
+            for (int i = 0; i < SplashPoolSize; i++)
             {
-                var sp = _splashes[i];
-                sp.life += dt;
-                if (sp.life >= sp.maxLife)
+                var sp = _splashPool[i];
+                if (!sp.Active) continue;
+
+                sp.Life += dt;
+                if (sp.Life >= sp.MaxLife)
                 {
-                    if (sp.rect != null) Destroy(sp.rect.gameObject);
-                    _splashes.RemoveAt(i);
+                    sp.Active = false;
+                    if (sp.Rect != null) sp.Rect.gameObject.SetActive(false);
                 }
-                else if (sp.rect != null && sp.img != null)
+                else if (sp.Rect != null && sp.Img != null)
                 {
-                    sp.velocity.y -= 580f * dt;
-                    sp.rect.anchoredPosition += sp.velocity * dt;
-                    float alpha = 1f - (sp.life / sp.maxLife);
-                    Color c = sp.img.color;
-                    sp.img.color = new Color(c.r, c.g, c.b, alpha);
+                    sp.Velocity.y -= 580f * dt;
+                    sp.Rect.anchoredPosition += sp.Velocity * dt;
+                    float alpha = 1f - (sp.Life / sp.MaxLife);
+                    Color c = sp.BaseColor;
+                    sp.Img.color = new Color(c.r, c.g, c.b, alpha * c.a);
                 }
             }
         }

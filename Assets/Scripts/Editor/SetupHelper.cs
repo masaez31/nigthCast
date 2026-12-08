@@ -3,7 +3,9 @@ using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using NightCast.Core;
+using NightCast.Core.Events;
 using NightCast.Runtime;
+using NightCast.Runtime.Fishing;
 
 public static class SetupHelper
 {
@@ -73,12 +75,45 @@ public static class SetupHelper
             }
         }
 
-        // 4. Smoke test de Core (Fisicas, IA, Economia y Desbloqueos)
+        // 4. Smoke tests de Core (Fisicas, FSM IA, Estrategias, EventBus, Sonda y Economia)
+        var rng = new SystemRandomProvider(7);
         var player = PlayerState.CreateDefault();
         var eco = new EconomyService();
         var phys = new FishingPhysics();
         float t = phys.CalculateTension(40f, 0.5f, 20f, 22f);
         if (Mathf.Abs(t - 18f) > 0.01f) Debug.LogError("[NightCast Verify] Tension formula mismatch: " + t);
+
+        // Proteccion dt clamp ante picos de frame
+        var spikeState = phys.EvaluateTension(200f, 200f, 100f, 0.5f, false, false, 5.0f);
+        if (spikeState == FishingPhysics.TensionState.LineBroken)
+        {
+            Debug.LogError("[NightCast Verify] dt clamp check failed.");
+        }
+
+        // FishAI modular + ForceBite
+        var ai = new FishAI(GameCatalog.GetSpecies("fish_dorada"), WeatherType.Despejado, 0f, false, 0f, false, rng);
+        ai.ForceBite();
+        if (ai.CurrentState != FishAI.FSMState.Bite || !ai.TryHook(out _))
+        {
+            Debug.LogError("[NightCast Verify] FishAI ForceBite/TryHook failed.");
+        }
+
+        // EventBus registro/desuscripcion
+        int evtCount = 0;
+        var binding = new EventBinding<PlaySfxEvent>(_ => evtCount++);
+        EventBus<PlaySfxEvent>.Register(binding);
+        EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_cast", 1f, 1f));
+        EventBus<PlaySfxEvent>.Deregister(binding);
+        EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_cast", 1f, 1f));
+        if (evtCount != 1) Debug.LogError("[NightCast Verify] EventBus register/deregister failed.");
+
+        // SonarController
+        var sonar = new SonarController();
+        sonar.ResetForSession();
+        if (!sonar.TryFindMarkUnderKayak(410f, out bool isBossMark) || !isBossMark)
+        {
+            Debug.LogError("[NightCast Verify] SonarController boss hit check failed.");
+        }
 
         var stats = new NightSessionStats();
         var res = eco.SellCapture(player, GameCatalog.GetSpecies("boss_sargo"), 4.2f, stats);

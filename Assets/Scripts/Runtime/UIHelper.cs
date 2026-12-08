@@ -8,7 +8,29 @@ namespace NightCast.Runtime
     {
         private static readonly Dictionary<string, Sprite> _spriteCache = new Dictionary<string, Sprite>();
         private static Sprite _circleSprite;
+        private static Texture2D _circleTexture;
         private static Sprite _sonarConeSprite;
+        private static Texture2D _sonarConeTexture;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCaches()
+        {
+            _spriteCache.Clear();
+            DestroyIfAlive(ref _circleSprite);
+            DestroyIfAlive(ref _circleTexture);
+            DestroyIfAlive(ref _sonarConeSprite);
+            DestroyIfAlive(ref _sonarConeTexture);
+        }
+
+        private static void DestroyIfAlive<T>(ref T obj) where T : Object
+        {
+            if (obj != null)
+            {
+                if (Application.isPlaying) Object.Destroy(obj);
+                else Object.DestroyImmediate(obj);
+                obj = null;
+            }
+        }
 
         public static Font GetDefaultFont()
         {
@@ -59,6 +81,7 @@ namespace NightCast.Runtime
                 }
             }
             tex.Apply();
+            _circleTexture = tex;
             _circleSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
             return _circleSprite;
         }
@@ -91,6 +114,7 @@ namespace NightCast.Runtime
                 }
             }
             tex.Apply();
+            _sonarConeTexture = tex;
             _sonarConeSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 1f), 100f);
             return _sonarConeSprite;
         }
@@ -124,8 +148,11 @@ namespace NightCast.Runtime
 
         public static Image SetBackgroundImage(RectTransform panel, string spritePath, Color fallbackColor)
         {
-            Image img = panel.gameObject.GetComponent<Image>();
-            if (img == null) img = panel.gameObject.AddComponent<Image>();
+            if (panel == null) return null;
+            if (!panel.gameObject.TryGetComponent(out Image img))
+            {
+                img = panel.gameObject.AddComponent<Image>();
+            }
             Sprite sp = LoadSprite(spritePath, false);
             if (sp != null)
             {
@@ -231,12 +258,13 @@ namespace NightCast.Runtime
         public static void StyleButton(Button b, Color bgColor, Color borderColor, Color? textColor = null)
         {
             if (b == null) return;
-            Image img = b.GetComponent<Image>();
-            if (img != null) img.color = bgColor;
+            if (b.TryGetComponent(out Image img)) img.color = bgColor;
             Text txt = b.GetComponentInChildren<Text>();
             if (txt != null) txt.color = textColor ?? Color.white;
-            Outline outline = b.gameObject.GetComponent<Outline>();
-            if (outline == null) outline = b.gameObject.AddComponent<Outline>();
+            if (!b.gameObject.TryGetComponent(out Outline outline))
+            {
+                outline = b.gameObject.AddComponent<Outline>();
+            }
             outline.effectColor = borderColor;
             outline.effectDistance = new Vector2(2, -2);
         }
@@ -266,8 +294,10 @@ namespace NightCast.Runtime
         public static void AddOutline(Text txt, Color color, float dist = 2f)
         {
             if (txt == null) return;
-            Outline outline = txt.gameObject.GetComponent<Outline>();
-            if (outline == null) outline = txt.gameObject.AddComponent<Outline>();
+            if (!txt.gameObject.TryGetComponent(out Outline outline))
+            {
+                outline = txt.gameObject.AddComponent<Outline>();
+            }
             outline.effectColor = color;
             outline.effectDistance = new Vector2(dist, -dist);
         }

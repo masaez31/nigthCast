@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using NightCast.Core;
@@ -10,22 +9,28 @@ using NightCast.Runtime.UI;
 namespace NightCast.Runtime
 {
     /// <summary>
-    /// Adaptador de vista y escenario para la pantalla de pesca sobre sub-Canvas dedicados:
-    /// - FishingStageCanvas: fondo, pescador/kayak, pez, caña, sedal y clima
-    /// - FishingHudCanvas: HUD interactivo y barras
-    /// - FishingVfxCanvas: particulas de salpicadura y textos flotantes
+    /// Adaptador de vista y escenario para la pantalla de pesca sobre sub-Canvas dedicados (Fase 3):
+    /// - Pool fijo de blips de sonda (cero Instantiate/Destroy/GetComponent en Update).
+    /// - Dirty-checking integral del HUD (cero asignaciones de string por frame estable).
+    /// - Blindaje contra referencias nulas.
     /// </summary>
     public partial class GameBootstrapper
     {
+        private const int SonarBlipPoolSize = 8;
+
+        private sealed class SonarBlipSlot
+        {
+            public RectTransform Rect;
+            public Image Image;
+        }
+
         // Visual stage layers (bajo FishingStageCanvas)
         private RectTransform _fishingStageRoot;
-        private Image _fishingBgImage;
         private RectTransform _rodLayer;
         private RectTransform _weatherLayer;
         private RectTransform _waterRipple;
         private RectTransform _underwaterSonarCone;
         private RectTransform _playerVisualRect;
-        private Image _playerVisualImage;
         private RectTransform _kayakVisualRect;
         private RectTransform _fishVisualRect;
         private Image _fishVisualImage;
@@ -73,31 +78,46 @@ namespace NightCast.Runtime
         private Image _lureGaugeFillImage;
         private Text _lureGaugeLabel;
         private Text _lureActionHint;
-        private Button _mobileJerkBtn;
 
         private RectTransform _hookWindowRoot;
         private Text _hookWarningText;
         private Slider _hookWindowTimerBar;
-        private Button _mobileHookBtn;
 
         // Bottom Left HUD
         private Text _durabilityText;
         private Slider _durabilityMiniBar;
         private Image _durabilityFillImage;
         private Text _baitHudText;
-        private Button _switchBaitBtn;
         private Text _fishingLogText;
 
-        // Level 4 Circular Sonar / Radar Visuals
+        // Level 4 Circular Sonar / Radar Visuals (pool pre-asignado)
         private RectTransform _sonarPanel;
         private RectTransform _sonarGrid;
         private RectTransform _sonarSweepNeedle;
         private Text _sonarHintText;
-        private readonly Dictionary<int, RectTransform> _sonarBlipVisuals = new Dictionary<int, RectTransform>();
-        private readonly List<int> _staleSonarIds = new List<int>(8);
+        private readonly SonarBlipSlot[] _sonarBlipPool = new SonarBlipSlot[SonarBlipPoolSize];
+
+        // Dirty-checking cache (evita alocaciones de string en UpdateFishingHUD)
+        private int _hudLastClockMinute = -1;
+        private int _hudLastWeatherKey = -1;
+        private int _hudLastNightNumber = -1;
+        private int _hudLastMoney = int.MinValue;
+        private int _hudLastStreakDeci = -1;
+        private string _hudLastRodId = "";
+        private int _hudLastDurabilityPct = -1;
+        private string _hudLastBaitId = "";
+        private int _hudLastBaitStock = -1;
+        private int _hudLastCastPct = -1;
+        private int _hudLastFrenzySec = -1;
+        private string _hudLastFishId = "";
+        private int _hudLastFishState = -1;
+        private int _hudLastTensionPct = -1;
+        private int _hudLastDistanceInt = -1;
+        private int _hudLastBrakePct = -1;
+        private int _hudLastKayakWarnState = -1;
 
         // =====================================================================
-        // BUILD FISHING SCREEN (SUB-CANVAS AISLADOS)
+        // BUILD FISHING SCREEN (SUB-CANVAS AISLADOS + POOL SONDA)
         // =====================================================================
         private void BuildFishingScreen(CanvasHierarchy hierarchy)
         {
@@ -106,19 +126,17 @@ namespace NightCast.Runtime
             RectTransform hudRoot = hierarchy.FishingHudRoot;
             RectTransform vfxRoot = hierarchy.FishingVfxRoot;
 
-            _fishingBgImage = stageRoot.gameObject.AddComponent<Image>();
-            _fishingBgImage.raycastTarget = false;
-            _fishingBgImage.color = new Color(0.04f, 0.08f, 0.14f);
+            Image stageBg = stageRoot.gameObject.AddComponent<Image>();
+            stageBg.raycastTarget = false;
+            stageBg.color = new Color(0.04f, 0.08f, 0.14f);
 
-            // Underwater sonar cone (behind kayak & fish, Level 4 only)
             _underwaterSonarCone = UIHelper.CreateCenteredSprite("SonarCone", stageRoot, UIHelper.GetSonarConeSprite(), new Vector2(360, 420), new Vector2(0.5f, 1f));
             _underwaterSonarCone.gameObject.SetActive(false);
 
-            // Submerged Rock Hazard visual (Level 2 & 3)
             _rockHazardVisual = UIHelper.CreateImagePanel("RockHazard", stageRoot, new Color(0.06f, 0.09f, 0.14f, 0.65f), 0.5f, 0.5f, 0.5f, 0.5f, false);
             _rockHazardVisual.sizeDelta = new Vector2(320f, 90f);
             _rockHazardVisual.anchoredPosition = new Vector2(-580f, -290f);
-            _rockHazardImage = _rockHazardVisual.GetComponent<Image>();
+            _rockHazardVisual.TryGetComponent(out _rockHazardImage);
             Outline rockOut = _rockHazardVisual.gameObject.AddComponent<Outline>();
             rockOut.effectColor = new Color(1f, 0.25f, 0.25f, 0.55f);
             rockOut.effectDistance = new Vector2(2f, -2f);
@@ -126,44 +144,35 @@ namespace NightCast.Runtime
             rockLbl.color = new Color(1f, 0.55f, 0.45f, 0.85f);
             _rockHazardVisual.gameObject.SetActive(false);
 
-            // Water ripple where line enters water
             _waterRipple = UIHelper.CreateCenteredSprite("WaterRipple", stageRoot, UIHelper.GetCircleSprite(), new Vector2(44, 14), new Vector2(0.5f, 0.5f));
-            _waterRipple.GetComponent<Image>().color = new Color(0.65f, 0.96f, 1f, 0.72f);
+            if (_waterRipple.TryGetComponent(out Image rippleImg)) rippleImg.color = new Color(0.65f, 0.96f, 1f, 0.72f);
             _waterRipple.gameObject.SetActive(false);
 
-            // Lure indicator (Eging pajarito / Spinning minnow visible in water)
             _lureIndicatorRect = UIHelper.CreateCenteredSprite("LureSprite", stageRoot, UIHelper.LoadSprite("Art/bait_pajarito", true), new Vector2(56, 28), new Vector2(0.5f, 0.5f));
-            _lureIndicatorImage = _lureIndicatorRect.GetComponent<Image>();
+            _lureIndicatorRect.TryGetComponent(out _lureIndicatorImage);
             _lureIndicatorRect.gameObject.SetActive(false);
 
-            // Fish sprite in water during fights
             _fishVisualRect = UIHelper.CreateCenteredSprite("FishVisual", stageRoot, UIHelper.LoadSprite("Art/fish_dorada", true), new Vector2(150, 88), new Vector2(0.5f, 0.5f));
-            _fishVisualImage = _fishVisualRect.GetComponent<Image>();
+            _fishVisualRect.TryGetComponent(out _fishVisualImage);
             _fishVisualRect.gameObject.SetActive(false);
 
-            // Kayak visual (Level 4)
             _kayakVisualRect = UIHelper.CreateCenteredSprite("KayakVisual", stageRoot, UIHelper.LoadSprite("Art/kayak", true), new Vector2(320, 155), new Vector2(0.5f, 0.5f));
             _kayakVisualRect.gameObject.SetActive(false);
 
-            // Standing Fisherman visual (Levels 1-3)
             _playerVisualRect = UIHelper.CreateCenteredSprite("PlayerVisual", stageRoot, UIHelper.LoadSprite("Art/pescador", true), new Vector2(140, 310), new Vector2(0.5f, 0f));
-            _playerVisualImage = _playerVisualRect.GetComponent<Image>();
             _playerVisualRect.anchoredPosition = new Vector2(440f, -340f);
 
-            // Dynamic Curved Rod & Starlite Layer
             _rodLayer = UIHelper.CreatePanel("RodLayer", stageRoot);
 
-            // Glowing Fishing Line
             _lineRect = UIHelper.CreateImagePanel("FishingLine", stageRoot, new Color(0.52f, 0.96f, 1f, 0.92f), 0.5f, 0.5f, 0.5f, 0.5f, false);
             _lineRect.pivot = new Vector2(0f, 0.5f);
             _lineRect.sizeDelta = new Vector2(100f, 2.8f);
-            _lineImage = _lineRect.GetComponent<Image>();
+            _lineRect.TryGetComponent(out _lineImage);
             _lineRect.gameObject.SetActive(false);
 
-            // Weather VFX Layer (Night tint, Rain streaks, Lightning flash)
             _weatherLayer = UIHelper.CreatePanel("WeatherLayer", stageRoot);
 
-            // --- TOP-LEFT HUD: Clock + Weather/Tide ---
+            // --- TOP-LEFT HUD ---
             RectTransform tlBg = UIHelper.CreateHudBg("TL_BG", hudRoot, 0f, 1f, new Vector2(32, -28), new Vector2(315, 108),
                 new Color(0.02f, 0.05f, 0.12f, 0.84f), new Color(0.35f, 0.78f, 1f, 0.75f));
             _clockText = UIHelper.CreateText("Clock", tlBg, "21:00", _font, 36, new Vector2(0, 22), new Vector2(290, 44), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
@@ -171,14 +180,13 @@ namespace NightCast.Runtime
             _weatherText = UIHelper.CreateText("Weather", tlBg, "Despejado • Noche #1", _font, 20, new Vector2(0, -24), new Vector2(295, 34), new Vector2(0.5f, 0.5f));
             _weatherText.color = new Color(0.65f, 0.90f, 1f);
 
-            // Frenzy Event Banner
             _frenzyBanner = UIHelper.CreateHudBg("FrenzyBanner", hudRoot, 0f, 1f, new Vector2(32, -148), new Vector2(345, 52),
                 new Color(0.38f, 0.14f, 0.04f, 0.92f), new Color(1f, 0.65f, 0.20f));
             _frenzyBannerText = UIHelper.CreateText("FrenzyTxt", _frenzyBanner, "★ ¡FRENESÍ DE ACTIVIDAD! x2", _font, 19, Vector2.zero, new Vector2(330, 38), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _frenzyBannerText.color = new Color(1f, 0.92f, 0.40f);
             _frenzyBanner.gameObject.SetActive(false);
 
-            // --- TOP-RIGHT HUD: Money + Flaming Streak + Mute ---
+            // --- TOP-RIGHT HUD ---
             RectTransform trBg = UIHelper.CreateHudBg("TR_BG", hudRoot, 1f, 1f, new Vector2(-32, -28), new Vector2(330, 114),
                 new Color(0.02f, 0.05f, 0.12f, 0.84f), new Color(1f, 0.78f, 0.30f, 0.85f));
             _moneyText = UIHelper.CreateText("Money", trBg, "€65", _font, 36, new Vector2(0, 26), new Vector2(295, 44), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
@@ -186,7 +194,7 @@ namespace NightCast.Runtime
 
             _streakBadge = UIHelper.CreateHudBg("StreakBadge", trBg, 0.5f, 0.5f, new Vector2(0, -26), new Vector2(296, 40),
                 new Color(0.28f, 0.10f, 0.04f, 0.92f), new Color(1f, 0.52f, 0.15f));
-            _streakBadgeImage = _streakBadge.GetComponent<Image>();
+            _streakBadge.TryGetComponent(out _streakBadgeImage);
             _multiplierText = UIHelper.CreateText("Multiplier", _streakBadge, "RACHA x1.0", _font, 23, Vector2.zero, new Vector2(280, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _multiplierText.color = new Color(1f, 0.85f, 0.35f);
 
@@ -228,7 +236,7 @@ namespace NightCast.Runtime
             _kayakBalanceRoot = UIHelper.CreateHudBg("KayakBalRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -68), new Vector2(700, 32), new Color(0.05f, 0.14f, 0.18f, 0.92f), new Color(0.45f, 0.95f, 1f));
             _kayakBalanceSlider = UIHelper.CreateSlider("KayakBalSlider", _kayakBalanceRoot, Vector2.zero, new Vector2(692, 22), new Color(0.35f, 0.95f, 0.72f));
             _kayakBalanceSlider.minValue = 0f; _kayakBalanceSlider.maxValue = 1f;
-            _kayakBalanceFillImage = _kayakBalanceSlider.fillRect.GetComponent<Image>();
+            if (_kayakBalanceSlider.fillRect != null) _kayakBalanceSlider.fillRect.TryGetComponent(out _kayakBalanceFillImage);
             _kayakBalanceText = UIHelper.CreateText("KBTxt", _kayakBalanceRoot, "ESTABILIDAD KAYAK [CONTRAPESA CON A / D]", _font, 16, Vector2.zero, new Vector2(660, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(_kayakBalanceText, Color.black, 1.5f);
             _kayakBalanceRoot.gameObject.SetActive(false);
@@ -249,12 +257,12 @@ namespace NightCast.Runtime
             _lureGaugeLabel = UIHelper.CreateText("LureLbl", _lureGaugeRoot, "PROFUNDIDAD PAJARITO", _font, 22, new Vector2(0, 38), new Vector2(620, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _lureGaugeSlider = UIHelper.CreateSlider("LureSlider", _lureGaugeRoot, new Vector2(0, 2), new Vector2(600, 28), new Color(0.65f, 0.45f, 1f));
             _lureGaugeSlider.minValue = 0f; _lureGaugeSlider.maxValue = 1f;
-            _lureGaugeFillImage = _lureGaugeSlider.fillRect.GetComponent<Image>();
+            if (_lureGaugeSlider.fillRect != null) _lureGaugeSlider.fillRect.TryGetComponent(out _lureGaugeFillImage);
             _lureActionHint = UIHelper.CreateText("LureHint", _lureGaugeRoot, "Pulsa [E] con ritmo para dar vida al señuelo", _font, 19, new Vector2(0, -34), new Vector2(620, 30), new Vector2(0.5f, 0.5f));
             _lureActionHint.color = new Color(1f, 0.90f, 0.45f);
-            _mobileJerkBtn = UIHelper.CreateButton("JerkBtn", _lureGaugeRoot, "TIRÓN [E]", _font, new Vector2(410, 0), new Vector2(150, 62), new Vector2(0.5f, 0.5f), 20);
-            _mobileJerkBtn.onClick.AddListener(PerformRhythmicJerk);
-            UIHelper.StyleButton(_mobileJerkBtn, new Color(0.30f, 0.14f, 0.48f), new Color(0.85f, 0.55f, 1f));
+            Button mobileJerkBtn = UIHelper.CreateButton("JerkBtn", _lureGaugeRoot, "TIRÓN [E]", _font, new Vector2(410, 0), new Vector2(150, 62), new Vector2(0.5f, 0.5f), 20);
+            mobileJerkBtn.onClick.AddListener(PerformRhythmicJerk);
+            UIHelper.StyleButton(mobileJerkBtn, new Color(0.30f, 0.14f, 0.48f), new Color(0.85f, 0.55f, 1f));
             _lureGaugeRoot.gameObject.SetActive(false);
 
             // --- HOOKING WINDOW PROMPT ---
@@ -265,49 +273,50 @@ namespace NightCast.Runtime
             UIHelper.AddOutline(_hookWarningText, Color.black, 3f);
             _hookWindowTimerBar = UIHelper.CreateSlider("HookTimer", _hookWindowRoot, new Vector2(0, -44), new Vector2(600, 22), new Color(1f, 0.80f, 0.20f));
             _hookWindowTimerBar.minValue = 0f; _hookWindowTimerBar.maxValue = 1f;
-            _mobileHookBtn = UIHelper.CreateButton("HookTouchBtn", _hookWindowRoot, "CLAVAR AHORA [ESPACIO]", _font, new Vector2(0, -82), new Vector2(360, 40), new Vector2(0.5f, 0.5f), 19);
-            _mobileHookBtn.onClick.AddListener(TryPerformHook);
-            UIHelper.StyleButton(_mobileHookBtn, new Color(0.75f, 0.18f, 0.16f), new Color(1f, 0.88f, 0.35f));
+            Button mobileHookBtn = UIHelper.CreateButton("HookTouchBtn", _hookWindowRoot, "CLAVAR AHORA [ESPACIO]", _font, new Vector2(0, -82), new Vector2(360, 40), new Vector2(0.5f, 0.5f), 19);
+            mobileHookBtn.onClick.AddListener(TryPerformHook);
+            UIHelper.StyleButton(mobileHookBtn, new Color(0.75f, 0.18f, 0.16f), new Color(1f, 0.88f, 0.35f));
             _hookWindowRoot.gameObject.SetActive(false);
 
-            // --- BOTTOM-LEFT HUD: Durability + Bait + Cut Line ---
+            // --- BOTTOM-LEFT HUD ---
             RectTransform blBg = UIHelper.CreateHudBg("BL_BG", hudRoot, 0f, 0f, new Vector2(32, 28), new Vector2(360, 178),
                 new Color(0.02f, 0.05f, 0.12f, 0.86f), new Color(0.35f, 0.78f, 1f, 0.72f));
             _durabilityText = UIHelper.CreateText("DurTxt", blBg, "Caña: 100%", _font, 22, new Vector2(0, 62), new Vector2(330, 30), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
             _durabilityMiniBar = UIHelper.CreateSlider("DurBar", blBg, new Vector2(0, 34), new Vector2(324, 16), new Color(0.25f, 0.92f, 0.42f));
             _durabilityMiniBar.minValue = 0f; _durabilityMiniBar.maxValue = 1f;
-            _durabilityFillImage = _durabilityMiniBar.fillRect.GetComponent<Image>();
+            if (_durabilityMiniBar.fillRect != null) _durabilityMiniBar.fillRect.TryGetComponent(out _durabilityFillImage);
 
             _baitHudText = UIHelper.CreateText("BaitTxt", blBg, "Cebo: Tita (12)", _font, 19, new Vector2(-42, 4), new Vector2(246, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft);
             _baitHudText.color = new Color(0.86f, 0.94f, 1f);
 
-            _switchBaitBtn = UIHelper.CreateButton("SwBait", blBg, "Cambiar", _font, new Vector2(118, 4), new Vector2(96, 30), new Vector2(0.5f, 0.5f), 15);
-            _switchBaitBtn.onClick.AddListener(CycleCompatibleBait);
-            UIHelper.StyleButton(_switchBaitBtn, new Color(0.10f, 0.24f, 0.38f), new Color(0.45f, 0.85f, 1f));
+            Button switchBaitBtn = UIHelper.CreateButton("SwBait", blBg, "Cambiar", _font, new Vector2(118, 4), new Vector2(96, 30), new Vector2(0.5f, 0.5f), 15);
+            switchBaitBtn.onClick.AddListener(CycleCompatibleBait);
+            UIHelper.StyleButton(switchBaitBtn, new Color(0.10f, 0.24f, 0.38f), new Color(0.45f, 0.85f, 1f));
 
             Button cutLineBtn = UIHelper.CreateButton("CutLineBtn", blBg, "CORTAR SEDAL [Clic Der.]", _font, new Vector2(0, -48), new Vector2(324, 50), new Vector2(0.5f, 0.5f), 20);
             cutLineBtn.onClick.AddListener(CutLine);
             UIHelper.StyleButton(cutLineBtn, new Color(0.76f, 0.14f, 0.16f), new Color(1f, 0.55f, 0.55f));
 
-            // --- BOTTOM-RIGHT: Return / End Night + Circular Sonar (Level 4) ---
+            // --- BOTTOM-RIGHT: End Night + Circular Sonar (Level 4) ---
             RectTransform brBg = UIHelper.CreateHudBg("BR_BG", hudRoot, 1f, 0f, new Vector2(-32, 28), new Vector2(290, 64),
                 new Color(0.03f, 0.07f, 0.14f, 0.88f), new Color(0.45f, 0.85f, 1f));
             Button returnBtn = UIHelper.CreateButton("EndNightBtn", brBg, "Terminar Noche / Puerto", _font, Vector2.zero, new Vector2(272, 50), new Vector2(0.5f, 0.5f), 19);
             returnBtn.onClick.AddListener(EndNightManually);
             UIHelper.StyleButton(returnBtn, new Color(0.12f, 0.24f, 0.38f), new Color(0.50f, 0.88f, 1f));
 
-            _sonarPanel = UIHelper.CreateCenteredSprite("SonarCircle", hudRoot, UIHelper.GetCircleSprite(), new Vector2(280, 280), new Vector2(1f, 0f));
+            Sprite circleSp = UIHelper.GetCircleSprite();
+            _sonarPanel = UIHelper.CreateCenteredSprite("SonarCircle", hudRoot, circleSp, new Vector2(280, 280), new Vector2(1f, 0f));
             _sonarPanel.anchorMin = new Vector2(1f, 0f);
             _sonarPanel.anchorMax = new Vector2(1f, 0f);
             _sonarPanel.anchoredPosition = new Vector2(-32, 108);
-            _sonarPanel.GetComponent<Image>().color = new Color(0.02f, 0.22f, 0.10f, 0.92f);
+            if (_sonarPanel.TryGetComponent(out Image sonarBgImg)) sonarBgImg.color = new Color(0.02f, 0.22f, 0.10f, 0.92f);
 
-            RectTransform ring1 = UIHelper.CreateCenteredSprite("Ring1", _sonarPanel, UIHelper.GetCircleSprite(), new Vector2(268, 268), new Vector2(0.5f, 0.5f));
-            ring1.GetComponent<Image>().color = new Color(0.18f, 0.95f, 0.45f, 0.22f);
-            RectTransform ring2 = UIHelper.CreateCenteredSprite("Ring2", _sonarPanel, UIHelper.GetCircleSprite(), new Vector2(175, 175), new Vector2(0.5f, 0.5f));
-            ring2.GetComponent<Image>().color = new Color(0.02f, 0.16f, 0.08f, 0.65f);
-            RectTransform ring3 = UIHelper.CreateCenteredSprite("Ring3", _sonarPanel, UIHelper.GetCircleSprite(), new Vector2(95, 95), new Vector2(0.5f, 0.5f));
-            ring3.GetComponent<Image>().color = new Color(0.18f, 0.95f, 0.45f, 0.20f);
+            RectTransform ring1 = UIHelper.CreateCenteredSprite("Ring1", _sonarPanel, circleSp, new Vector2(268, 268), new Vector2(0.5f, 0.5f));
+            if (ring1.TryGetComponent(out Image r1Img)) r1Img.color = new Color(0.18f, 0.95f, 0.45f, 0.22f);
+            RectTransform ring2 = UIHelper.CreateCenteredSprite("Ring2", _sonarPanel, circleSp, new Vector2(175, 175), new Vector2(0.5f, 0.5f));
+            if (ring2.TryGetComponent(out Image r2Img)) r2Img.color = new Color(0.02f, 0.16f, 0.08f, 0.65f);
+            RectTransform ring3 = UIHelper.CreateCenteredSprite("Ring3", _sonarPanel, circleSp, new Vector2(95, 95), new Vector2(0.5f, 0.5f));
+            if (ring3.TryGetComponent(out Image r3Img)) r3Img.color = new Color(0.18f, 0.95f, 0.45f, 0.20f);
 
             UIHelper.CreateImagePanel("SonarH", _sonarPanel, new Color(0.25f, 1f, 0.50f, 0.30f), 0.06f, 0.495f, 0.94f, 0.505f, false);
             UIHelper.CreateImagePanel("SonarV", _sonarPanel, new Color(0.25f, 1f, 0.50f, 0.30f), 0.495f, 0.06f, 0.505f, 0.94f, false);
@@ -320,8 +329,17 @@ namespace NightCast.Runtime
             _sonarGrid.anchorMin = new Vector2(0.12f, 0.12f);
             _sonarGrid.anchorMax = new Vector2(0.88f, 0.88f);
 
-            RectTransform centerDot = UIHelper.CreateCenteredSprite("KayakDot", _sonarPanel, UIHelper.GetCircleSprite(), new Vector2(14, 14), new Vector2(0.5f, 0.5f));
-            centerDot.GetComponent<Image>().color = new Color(1f, 0.95f, 0.35f, 1f);
+            // Pool pre-asignado de 8 blips de sonda (0 Instantiate/Destroy en Update)
+            for (int i = 0; i < SonarBlipPoolSize; i++)
+            {
+                RectTransform blip = UIHelper.CreateCenteredSprite("SonarBlip_" + i, _sonarGrid, circleSp, new Vector2(14f, 14f), new Vector2(0.5f, 0.5f));
+                blip.TryGetComponent(out Image blipImg);
+                blip.gameObject.SetActive(false);
+                _sonarBlipPool[i] = new SonarBlipSlot { Rect = blip, Image = blipImg };
+            }
+
+            RectTransform centerDot = UIHelper.CreateCenteredSprite("KayakDot", _sonarPanel, circleSp, new Vector2(14, 14), new Vector2(0.5f, 0.5f));
+            if (centerDot.TryGetComponent(out Image cdImg)) cdImg.color = new Color(1f, 0.95f, 0.35f, 1f);
 
             Text sonarLbl = UIHelper.CreateText("SonarLbl", _sonarPanel, "SONDA [A/D]", _font, 17, new Vector2(0, 152), new Vector2(200, 26), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             sonarLbl.color = new Color(0.45f, 1f, 0.58f);
@@ -336,14 +354,30 @@ namespace NightCast.Runtime
             UIHelper.AddOutline(_sonarHintText, Color.black, 2f);
             _sonarHintText.gameObject.SetActive(false);
 
-            _feedbackManager.Init(
-                _tensionBar.GetComponent<RectTransform>(),
-                _tensionBar.fillRect.GetComponent<Image>(),
-                stageRoot,
-                _rodLayer,
-                _weatherLayer,
-                _font,
-                vfxRoot);
+            RectTransform tensionBarRect = _tensionBar.GetComponent<RectTransform>();
+            Image tensionFillImg = _tensionBar.fillRect != null ? _tensionBar.fillRect.GetComponent<Image>() : null;
+            _feedbackManager.Init(tensionBarRect, tensionFillImg, stageRoot, _rodLayer, _weatherLayer, _font, vfxRoot);
+        }
+
+        private void ResetHudDirtyCache()
+        {
+            _hudLastClockMinute = -1;
+            _hudLastWeatherKey = -1;
+            _hudLastNightNumber = -1;
+            _hudLastMoney = int.MinValue;
+            _hudLastStreakDeci = -1;
+            _hudLastRodId = "";
+            _hudLastDurabilityPct = -1;
+            _hudLastBaitId = "";
+            _hudLastBaitStock = -1;
+            _hudLastCastPct = -1;
+            _hudLastFrenzySec = -1;
+            _hudLastFishId = "";
+            _hudLastFishState = -1;
+            _hudLastTensionPct = -1;
+            _hudLastDistanceInt = -1;
+            _hudLastBrakePct = -1;
+            _hudLastKayakWarnState = -1;
         }
 
         // =====================================================================
@@ -351,9 +385,10 @@ namespace NightCast.Runtime
         // =====================================================================
         private void TryStartFishingSession(FishingLocation loc)
         {
+            if (_fishingSession == null || _playerState == null) return;
             if (!_fishingSession.TryStartSession(_playerState, loc, out string errorMsg))
             {
-                _mapPresenter.SetStatusError(errorMsg);
+                _mapPresenter?.SetStatusError(errorMsg);
                 return;
             }
 
@@ -362,21 +397,23 @@ namespace NightCast.Runtime
             {
                 _playerState.MarkDialogSeen(dialog.DialogKey);
                 EventBus<SaveRequestedEvent>.Raise(new SaveRequestedEvent(false));
-                _portHubPresenter.ShowMateoDialog(dialog);
+                _portHubPresenter?.ShowMateoDialog(dialog);
             }
         }
 
-        private void PerformRhythmicJerk() => _fishingSession.PerformRhythmicJerk();
-        private void TryPerformHook() => _fishingSession.TryPerformHook();
-        private void CutLine() => _fishingSession.CutLine();
-        private void CycleCompatibleBait() => _fishingSession.CycleCompatibleBait();
-        private void EndNightManually() => _fishingSession.EndNightManually();
+        private void PerformRhythmicJerk() => _fishingSession?.PerformRhythmicJerk();
+        private void TryPerformHook() => _fishingSession?.TryPerformHook();
+        private void CutLine() => _fishingSession?.CutLine();
+        private void CycleCompatibleBait() => _fishingSession?.CycleCompatibleBait();
+        private void EndNightManually() => _fishingSession?.EndNightManually();
 
         // =====================================================================
         // UPDATE LOOP -> DELEGATED TO FishingSessionController
         // =====================================================================
         private void UpdateFishingLoop()
         {
+            if (_fishingInput == null || _fishingSession == null || _screenRouter == null) return;
+
             FishingInputFrame input = _fishingInput.ReadFrame();
             _fishingSession.Tick(input, Time.deltaTime, Time.time);
 
@@ -397,12 +434,12 @@ namespace NightCast.Runtime
 
         void IFishingSessionCallbacks.OnFloatingText(string message, Color color, Vector2 pos, int fontSize, float duration)
         {
-            _feedbackManager.SpawnFloatingText(message, color, pos, fontSize, duration);
+            if (_feedbackManager != null) _feedbackManager.SpawnFloatingText(message, color, pos, fontSize, duration);
         }
 
         void IFishingSessionCallbacks.OnSplashBurst(Vector2 pos, int count, Color? tint)
         {
-            _feedbackManager.SpawnSplashBurst(pos, count, tint);
+            if (_feedbackManager != null) _feedbackManager.SpawnSplashBurst(pos, count, tint);
         }
 
         void IFishingSessionCallbacks.OnScreenShake(float duration, float magnitude)
@@ -434,41 +471,46 @@ namespace NightCast.Runtime
 
         void IFishingSessionCallbacks.OnTensionFeedbackUpdated(float tensionPct, bool cephalopodWarning)
         {
-            _feedbackManager.UpdateTensionFeedback(tensionPct, cephalopodWarning);
+            if (_feedbackManager != null) _feedbackManager.UpdateTensionFeedback(tensionPct, cephalopodWarning);
         }
 
         void IFishingSessionCallbacks.OnTensionFeedbackReset()
         {
-            _feedbackManager.ResetTensionFeedback();
+            if (_feedbackManager != null) _feedbackManager.ResetTensionFeedback();
         }
 
         void IFishingSessionCallbacks.OnStarliteStateChanged(bool active)
         {
-            _feedbackManager.SetStarliteActive(active);
+            if (_feedbackManager != null) _feedbackManager.SetStarliteActive(active);
         }
 
         void IFishingSessionCallbacks.OnStarliteUpdated(bool isNibbling, bool isBiting)
         {
-            _feedbackManager.UpdateStarlite(isNibbling, isBiting);
+            if (_feedbackManager != null) _feedbackManager.UpdateStarlite(isNibbling, isBiting);
         }
 
         void IFishingSessionCallbacks.OnNightCycleTintUpdated(float gameHours, bool isFullMoon)
         {
-            _feedbackManager.UpdateNightCycleTint(gameHours, isFullMoon);
+            if (_feedbackManager != null) _feedbackManager.UpdateNightCycleTint(gameHours, isFullMoon);
         }
 
         void IFishingSessionCallbacks.OnSessionStarted(IFishingModalityStrategy modality, WeatherType weather)
         {
-            _screenRouter.ShowOnly(ScreenId.Fishing);
+            _screenRouter?.ShowOnly(ScreenId.Fishing);
             RefreshMuteLabels();
+            ResetHudDirtyCache();
+            if (_feedbackManager != null) _feedbackManager.ClearTransientVfx();
 
             UIHelper.SetBackgroundImage(_fishingStageRoot, modality.BackgroundSpritePath, new Color(0.04f, 0.08f, 0.16f));
 
             RodData rod = _fishingSession.Loadout.Rod;
-            if (rod.id == "rod_eging") _feedbackManager.SetRodStyleColor(new Color(0.16f, 0.24f, 0.20f), new Color(0.25f, 0.95f, 0.55f));
-            else if (rod.id == "rod_carbono") _feedbackManager.SetRodStyleColor(new Color(0.12f, 0.16f, 0.24f), new Color(0.35f, 0.72f, 1f));
-            else if (rod.id == "rod_kayak") _feedbackManager.SetRodStyleColor(new Color(0.42f, 0.14f, 0.14f), new Color(1f, 0.76f, 0.24f));
-            else _feedbackManager.SetRodStyleColor(new Color(0.45f, 0.30f, 0.18f), new Color(0.22f, 0.24f, 0.28f));
+            if (_feedbackManager != null)
+            {
+                if (rod.id == "rod_eging") _feedbackManager.SetRodStyleColor(new Color(0.16f, 0.24f, 0.20f), new Color(0.25f, 0.95f, 0.55f));
+                else if (rod.id == "rod_carbono") _feedbackManager.SetRodStyleColor(new Color(0.12f, 0.16f, 0.24f), new Color(0.35f, 0.72f, 1f));
+                else if (rod.id == "rod_kayak") _feedbackManager.SetRodStyleColor(new Color(0.42f, 0.14f, 0.14f), new Color(1f, 0.76f, 0.24f));
+                else _feedbackManager.SetRodStyleColor(new Color(0.45f, 0.30f, 0.18f), new Color(0.22f, 0.24f, 0.28f));
+            }
 
             bool stormy = (weather == WeatherType.Tormenta);
             EventBus<RainStateChangedEvent>.Raise(new RainStateChangedEvent(stormy));
@@ -484,53 +526,62 @@ namespace NightCast.Runtime
             _lureGaugeRoot.gameObject.SetActive(false);
             _frenzyBanner.gameObject.SetActive(false);
             _rockWarningBarRoot.gameObject.SetActive(false);
-            ClearSonarVisuals();
+            HideAllSonarBlips();
         }
 
         void IFishingSessionCallbacks.OnWorkingLureEntered(string label, string hint, string baitSpritePath)
         {
-            _lureGaugeLabel.text = label;
-            _lureActionHint.text = hint;
-            _lureIndicatorImage.sprite = UIHelper.LoadSprite(baitSpritePath, true);
-            _lureGaugeRoot.gameObject.SetActive(true);
+            if (_lureGaugeLabel != null) _lureGaugeLabel.text = label;
+            if (_lureActionHint != null) _lureActionHint.text = hint;
+            if (_lureIndicatorImage != null) _lureIndicatorImage.sprite = UIHelper.LoadSprite(baitSpritePath, true);
+            if (_lureGaugeRoot != null) _lureGaugeRoot.gameObject.SetActive(true);
         }
 
         void IFishingSessionCallbacks.OnHookingWindowEntered(bool isBoss)
         {
-            _lureGaugeRoot.gameObject.SetActive(false);
-            _hookWindowRoot.gameObject.SetActive(true);
-            _hookWarningText.text = isBoss
-                ? "¡PICADA COLOSAL!\nPULSA [ESPACIO] YA"
-                : "¡PICADA!\nPULSA [ESPACIO] PARA CLAVAR";
+            if (_lureGaugeRoot != null) _lureGaugeRoot.gameObject.SetActive(false);
+            if (_hookWindowRoot != null) _hookWindowRoot.gameObject.SetActive(true);
+            if (_hookWarningText != null)
+            {
+                _hookWarningText.text = isBoss
+                    ? "¡PICADA COLOSAL!\nPULSA [ESPACIO] YA"
+                    : "¡PICADA!\nPULSA [ESPACIO] PARA CLAVAR";
+            }
         }
 
         void IFishingSessionCallbacks.OnFightStarted(FishSpecies species, bool isKayak)
         {
-            _hookWindowRoot.gameObject.SetActive(false);
-            _combatHudGroup.gameObject.SetActive(true);
-            _fishVisualImage.sprite = UIHelper.LoadSprite(species.spriteName, true);
-            _egingTearMarker.gameObject.SetActive(species.esCefalopodo);
-            _kayakBalanceRoot.gameObject.SetActive(isKayak);
-            _rockWarningBarRoot.gameObject.SetActive(false);
+            if (_hookWindowRoot != null) _hookWindowRoot.gameObject.SetActive(false);
+            if (_combatHudGroup != null) _combatHudGroup.gameObject.SetActive(true);
+            if (_fishVisualImage != null) _fishVisualImage.sprite = UIHelper.LoadSprite(species.spriteName, true);
+            if (_egingTearMarker != null) _egingTearMarker.gameObject.SetActive(species.esCefalopodo);
+            if (_kayakBalanceRoot != null) _kayakBalanceRoot.gameObject.SetActive(isKayak);
+            if (_rockWarningBarRoot != null) _rockWarningBarRoot.gameObject.SetActive(false);
+            _hudLastFishId = "";
+            _hudLastFishState = -1;
+            _hudLastKayakWarnState = -1;
         }
 
         void IFishingSessionCallbacks.OnFishSpeciesChanged(FishSpecies species)
         {
-            _fishVisualImage.sprite = UIHelper.LoadSprite(species.spriteName, true);
-            _egingTearMarker.gameObject.SetActive(species.esCefalopodo);
+            if (_fishVisualImage != null) _fishVisualImage.sprite = UIHelper.LoadSprite(species.spriteName, true);
+            if (_egingTearMarker != null) _egingTearMarker.gameObject.SetActive(species.esCefalopodo);
+            _hudLastFishId = "";
+            _hudLastFishState = -1;
         }
 
         void IFishingSessionCallbacks.OnFightUiHidden()
         {
-            _combatHudGroup.gameObject.SetActive(false);
-            _lureGaugeRoot.gameObject.SetActive(false);
-            _hookWindowRoot.gameObject.SetActive(false);
-            _rockWarningBarRoot.gameObject.SetActive(false);
+            if (_combatHudGroup != null) _combatHudGroup.gameObject.SetActive(false);
+            if (_lureGaugeRoot != null) _lureGaugeRoot.gameObject.SetActive(false);
+            if (_hookWindowRoot != null) _hookWindowRoot.gameObject.SetActive(false);
+            if (_rockWarningBarRoot != null) _rockWarningBarRoot.gameObject.SetActive(false);
         }
 
         void IFishingSessionCallbacks.OnFrenzyStateChanged(bool active)
         {
-            _frenzyBanner.gameObject.SetActive(active);
+            if (_frenzyBanner != null) _frenzyBanner.gameObject.SetActive(active);
+            _hudLastFrenzySec = -1;
         }
 
         void IFishingSessionCallbacks.OnPersistRequested()
@@ -538,30 +589,11 @@ namespace NightCast.Runtime
             EventBus<SaveRequestedEvent>.Raise(new SaveRequestedEvent(false));
         }
 
-        void IFishingSessionCallbacks.OnExpensiveRodBroken()
-        {
-            _brokeExpensiveRodPending = true;
-        }
-
-        void IFishingSessionCallbacks.OnEpilogueUnlocked()
-        {
-            _epiloguePending = true;
-        }
-
-        void IFishingSessionCallbacks.OnFinishToDawn(NightSessionStats stats)
-        {
-            ShowDawnSummary(stats);
-        }
-
-        void IFishingSessionCallbacks.OnFinishToPort()
-        {
-            ShowPortScreen();
-        }
-
-        void IFishingSessionCallbacks.OnResetMouseTrack()
-        {
-            _fishingInput.ResetMouseTrack();
-        }
+        void IFishingSessionCallbacks.OnExpensiveRodBroken() => _brokeExpensiveRodPending = true;
+        void IFishingSessionCallbacks.OnEpilogueUnlocked() => _epiloguePending = true;
+        void IFishingSessionCallbacks.OnFinishToDawn(NightSessionStats stats) => ShowDawnSummary(stats);
+        void IFishingSessionCallbacks.OnFinishToPort() => ShowPortScreen();
+        void IFishingSessionCallbacks.OnResetMouseTrack() => _fishingInput?.ResetMouseTrack();
 
         Vector2 IFishingSessionCallbacks.GetFishVisualAnchorPosition()
         {
@@ -584,8 +616,8 @@ namespace NightCast.Runtime
 
             if (modality.UsesKayak)
             {
-                _kayakVisualRect.gameObject.SetActive(true);
-                _playerVisualRect.gameObject.SetActive(false);
+                if (!_kayakVisualRect.gameObject.activeSelf) _kayakVisualRect.gameObject.SetActive(true);
+                if (_playerVisualRect.gameObject.activeSelf) _playerVisualRect.gameObject.SetActive(false);
 
                 float kayakX = _fishingSession.KayakX;
                 float kayakY = -125f + Mathf.Sin(Time.time * 2.8f) * 8f;
@@ -601,8 +633,8 @@ namespace NightCast.Runtime
             }
             else
             {
-                _kayakVisualRect.gameObject.SetActive(false);
-                _playerVisualRect.gameObject.SetActive(true);
+                if (_kayakVisualRect.gameObject.activeSelf) _kayakVisualRect.gameObject.SetActive(false);
+                if (!_playerVisualRect.gameObject.activeSelf) _playerVisualRect.gameObject.SetActive(true);
 
                 Vector2 playerPos = modality.GetPlayerPosition();
                 _playerVisualRect.anchoredPosition = playerPos;
@@ -631,11 +663,10 @@ namespace NightCast.Runtime
             _feedbackManager.UpdateCurvedRod(rodBase, rodLen, baseAngle, bend, -_fishingSession.RodJerkAnim);
             Vector2 rodTip = _feedbackManager.CurrentRodTipLocal;
 
-            // Fish sprite during fight
             if (state == FishingSessionState.Fighting && fish != null)
             {
-                _fishVisualRect.gameObject.SetActive(true);
-                _lureIndicatorRect.gameObject.SetActive(false);
+                if (!_fishVisualRect.gameObject.activeSelf) _fishVisualRect.gameObject.SetActive(true);
+                if (_lureIndicatorRect.gameObject.activeSelf) _lureIndicatorRect.gameObject.SetActive(false);
 
                 Vector2 fishPos = _fishingSession.GetFishPosition(Time.time);
                 fishPos.y += fish.JumpHeightNormalized * 175f;
@@ -644,16 +675,18 @@ namespace NightCast.Runtime
 
                 float baseScale = fish.Species.esJefe ? 1.55f : 1.0f;
                 _fishVisualRect.localScale = Vector3.one * baseScale;
-                _fishVisualImage.color = (fish.Species.id == "boss_calamar")
-                    ? Color.Lerp(Color.white, new Color(0.55f, 0.95f, 1f), Mathf.PingPong(Time.time * 4f, 1f))
-                    : Color.white;
+                if (_fishVisualImage != null)
+                {
+                    _fishVisualImage.color = (fish.Species.id == "boss_calamar")
+                        ? Color.Lerp(Color.white, new Color(0.55f, 0.95f, 1f), Mathf.PingPong(Time.time * 4f, 1f))
+                        : Color.white;
+                }
             }
-            else
+            else if (_fishVisualRect.gameObject.activeSelf)
             {
                 _fishVisualRect.gameObject.SetActive(false);
             }
 
-            // Fishing line, lure & water ripple
             bool lineActive = state == FishingSessionState.WorkingLure ||
                               state == FishingSessionState.WaitingBite ||
                               state == FishingSessionState.HookingWindow ||
@@ -661,12 +694,13 @@ namespace NightCast.Runtime
 
             if (lineActive)
             {
-                _lineRect.gameObject.SetActive(true);
+                if (!_lineRect.gameObject.activeSelf) _lineRect.gameObject.SetActive(true);
                 Vector2 target;
                 if (state == FishingSessionState.Fighting)
                 {
                     target = _fishVisualRect.anchoredPosition;
-                    _waterRipple.gameObject.SetActive(fish != null && fish.JumpHeightNormalized < 0.1f);
+                    bool showRipple = fish != null && fish.JumpHeightNormalized < 0.1f;
+                    if (_waterRipple.gameObject.activeSelf != showRipple) _waterRipple.gameObject.SetActive(showRipple);
                     _waterRipple.anchoredPosition = target + new Vector2(0f, -18f);
                     float p = 1.2f + Mathf.Sin(Time.time * 14f) * 0.35f;
                     _waterRipple.localScale = new Vector3(p, 1f, 1f);
@@ -678,15 +712,15 @@ namespace NightCast.Runtime
                     if (state == FishingSessionState.WorkingLure)
                     {
                         target.y += modality.GetLureVisualSinkOffset(_fishingSession.LureState.Depth);
-                        _lureIndicatorRect.gameObject.SetActive(true);
+                        if (!_lureIndicatorRect.gameObject.activeSelf) _lureIndicatorRect.gameObject.SetActive(true);
                         _lureIndicatorRect.anchoredPosition = target;
                     }
-                    else
+                    else if (_lureIndicatorRect.gameObject.activeSelf)
                     {
                         _lureIndicatorRect.gameObject.SetActive(false);
                     }
 
-                    _waterRipple.gameObject.SetActive(true);
+                    if (!_waterRipple.gameObject.activeSelf) _waterRipple.gameObject.SetActive(true);
                     _waterRipple.anchoredPosition = new Vector2(target.x, waterTarget.y + wave * 0.4f);
                     float rScale = (state == FishingSessionState.HookingWindow)
                         ? (1.6f + Mathf.Sin(Time.time * 24f) * 0.5f)
@@ -702,28 +736,34 @@ namespace NightCast.Runtime
                 _lineRect.sizeDelta = new Vector2(dist, state == FishingSessionState.Fighting ? 3.2f : 2.2f);
                 _lineRect.localRotation = Quaternion.Euler(0f, 0f, angle);
 
-                _lineImage.color = (state == FishingSessionState.Fighting)
-                    ? Color.Lerp(new Color(0.50f, 0.96f, 1f, 0.92f), new Color(1f, 0.35f, 0.25f, 1f), _fishingSession.NormalizedTension)
-                    : new Color(0.55f, 0.96f, 1f, 0.85f);
+                if (_lineImage != null)
+                {
+                    _lineImage.color = (state == FishingSessionState.Fighting)
+                        ? Color.Lerp(new Color(0.50f, 0.96f, 1f, 0.92f), new Color(1f, 0.35f, 0.25f, 1f), _fishingSession.NormalizedTension)
+                        : new Color(0.55f, 0.96f, 1f, 0.85f);
+                }
             }
             else
             {
-                _lineRect.gameObject.SetActive(false);
-                _waterRipple.gameObject.SetActive(false);
-                _lureIndicatorRect.gameObject.SetActive(false);
+                if (_lineRect.gameObject.activeSelf) _lineRect.gameObject.SetActive(false);
+                if (_waterRipple.gameObject.activeSelf) _waterRipple.gameObject.SetActive(false);
+                if (_lureIndicatorRect.gameObject.activeSelf) _lureIndicatorRect.gameObject.SetActive(false);
             }
         }
 
         // =====================================================================
-        // LEVEL 4 CIRCULAR SONAR VISUAL SYNC
+        // LEVEL 4 CIRCULAR SONAR VISUAL SYNC (ZERO ALLOCATION POOL)
         // =====================================================================
-        private void ClearSonarVisuals()
+        private void HideAllSonarBlips()
         {
-            foreach (var kv in _sonarBlipVisuals)
+            for (int i = 0; i < SonarBlipPoolSize; i++)
             {
-                if (kv.Value != null) Destroy(kv.Value.gameObject);
+                var slot = _sonarBlipPool[i];
+                if (slot != null && slot.Rect != null && slot.Rect.gameObject.activeSelf)
+                {
+                    slot.Rect.gameObject.SetActive(false);
+                }
             }
-            _sonarBlipVisuals.Clear();
         }
 
         private void SyncSonarVisuals()
@@ -741,70 +781,61 @@ namespace NightCast.Runtime
             if (gridW <= 1f || gridH <= 1f) return;
 
             var marks = sonar.Marks;
-            _staleSonarIds.Clear();
-            foreach (var kv in _sonarBlipVisuals)
-            {
-                bool found = false;
-                for (int i = 0; i < marks.Count; i++)
-                {
-                    if (marks[i].Id == kv.Key)
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) _staleSonarIds.Add(kv.Key);
-            }
-
-            for (int i = 0; i < _staleSonarIds.Count; i++)
-            {
-                int id = _staleSonarIds[i];
-                if (_sonarBlipVisuals.TryGetValue(id, out RectTransform rt) && rt != null)
-                {
-                    Destroy(rt.gameObject);
-                }
-                _sonarBlipVisuals.Remove(id);
-            }
-
             float halfRange = FishingBalanceConfig.SonarRadarHalfRange;
             float radius = gridW * 0.48f;
+            float radiusSq = radius * radius;
             float kayakX = _fishingSession.KayakX;
+            int count = Mathf.Min(marks.Count, SonarBlipPoolSize);
 
-            for (int i = 0; i < marks.Count; i++)
+            for (int i = 0; i < count; i++)
             {
                 var mark = marks[i];
-                if (!_sonarBlipVisuals.TryGetValue(mark.Id, out RectTransform blip) || blip == null)
-                {
-                    blip = UIHelper.CreateCenteredSprite("SonarBlip", _sonarGrid, UIHelper.GetCircleSprite(),
-                        mark.IsBoss ? new Vector2(22f, 22f) : new Vector2(13f, 13f), new Vector2(0.5f, 0.5f));
-                    blip.GetComponent<Image>().color = mark.IsBoss
-                        ? new Color(1f, 0.22f, 0.22f, 0.95f)
-                        : new Color(0.28f, 1f, 0.45f, 0.90f);
-                    _sonarBlipVisuals[mark.Id] = blip;
-                }
+                var slot = _sonarBlipPool[i];
+                if (slot == null || slot.Rect == null) continue;
 
                 float relX = mark.WorldX - kayakX;
                 float px = (relX / halfRange) * radius;
                 float py = (0.5f - mark.Depth) * (gridH * 0.88f);
-                if (px * px + py * py <= radius * radius)
+
+                if (px * px + py * py <= radiusSq)
                 {
-                    blip.gameObject.SetActive(true);
-                    blip.anchoredPosition = new Vector2(px, py);
+                    if (!slot.Rect.gameObject.activeSelf) slot.Rect.gameObject.SetActive(true);
+                    slot.Rect.anchoredPosition = new Vector2(px, py);
+                    slot.Rect.sizeDelta = mark.IsBoss ? new Vector2(22f, 22f) : new Vector2(13f, 13f);
+                    if (slot.Image != null)
+                    {
+                        slot.Image.color = mark.IsBoss
+                            ? new Color(1f, 0.22f, 0.22f, 0.95f)
+                            : new Color(0.28f, 1f, 0.45f, 0.90f);
+                    }
                     if (mark.IsBoss)
                     {
                         float pulse = 1.0f + Mathf.Sin(Time.time * 8f) * 0.25f;
-                        blip.localScale = Vector3.one * pulse;
+                        slot.Rect.localScale = Vector3.one * pulse;
+                    }
+                    else
+                    {
+                        slot.Rect.localScale = Vector3.one;
                     }
                 }
-                else
+                else if (slot.Rect.gameObject.activeSelf)
                 {
-                    blip.gameObject.SetActive(false);
+                    slot.Rect.gameObject.SetActive(false);
+                }
+            }
+
+            for (int i = count; i < SonarBlipPoolSize; i++)
+            {
+                var slot = _sonarBlipPool[i];
+                if (slot != null && slot.Rect != null && slot.Rect.gameObject.activeSelf)
+                {
+                    slot.Rect.gameObject.SetActive(false);
                 }
             }
         }
 
         // =====================================================================
-        // HUD REFRESH
+        // HUD REFRESH WITH DIRTY-CHECKING (0 STRING ALLOCS ON STEADY FRAMES)
         // =====================================================================
         private void UpdateFishingHUD()
         {
@@ -813,30 +844,39 @@ namespace NightCast.Runtime
             var loadout = _fishingSession.Loadout;
 
             bool showCastGauge = state == FishingSessionState.Idle && _fishingSession.CastHoldTime > 0f;
-            _castGaugeRoot.gameObject.SetActive(showCastGauge);
+            if (_castGaugeRoot.gameObject.activeSelf != showCastGauge) _castGaugeRoot.gameObject.SetActive(showCastGauge);
             if (showCastGauge)
             {
                 _castGaugeSlider.value = _fishingSession.CastHoldTime;
-                _castGaugeText.text = $"CARGANDO LANCE... {Mathf.RoundToInt(_fishingSession.CastHoldTime)}%";
+                int castPct = Mathf.RoundToInt(_fishingSession.CastHoldTime);
+                if (castPct != _hudLastCastPct)
+                {
+                    _hudLastCastPct = castPct;
+                    _castGaugeText.text = $"CARGANDO LANCE... {castPct}%";
+                }
             }
 
-            _sonarHintText.gameObject.SetActive(state == FishingSessionState.Idle && modality.UsesSonar);
+            bool showSonarHint = state == FishingSessionState.Idle && modality.UsesSonar;
+            if (_sonarHintText.gameObject.activeSelf != showSonarHint) _sonarHintText.gameObject.SetActive(showSonarHint);
 
             if (state == FishingSessionState.WorkingLure)
             {
                 var lure = _fishingSession.LureState;
                 _lureGaugeSlider.value = lure.GaugeValue;
-                if (modality.Location == FishingLocation.Espigon)
+                if (_lureGaugeFillImage != null)
                 {
-                    _lureGaugeFillImage.color = lure.IsDanger
-                        ? Color.Lerp(new Color(1f, 0.5f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f))
-                        : new Color(0.55f, 0.45f, 1f);
-                }
-                else
-                {
-                    _lureGaugeFillImage.color = lure.IsActiveMove
-                        ? new Color(0.25f, 0.92f, 0.65f)
-                        : new Color(0.45f, 0.55f, 0.70f);
+                    if (modality.Location == FishingLocation.Espigon)
+                    {
+                        _lureGaugeFillImage.color = lure.IsDanger
+                            ? Color.Lerp(new Color(1f, 0.5f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f))
+                            : new Color(0.55f, 0.45f, 1f);
+                    }
+                    else
+                    {
+                        _lureGaugeFillImage.color = lure.IsActiveMove
+                            ? new Color(0.25f, 0.92f, 0.65f)
+                            : new Color(0.45f, 0.55f, 0.70f);
+                    }
                 }
             }
 
@@ -847,61 +887,137 @@ namespace NightCast.Runtime
 
             if (_fishingSession.IsFrenzyActive)
             {
-                _frenzyBannerText.text = $"★ ¡FRENESÍ DE ACTIVIDAD! x2 ({Mathf.CeilToInt(_fishingSession.FrenzyRemaining)}s)";
+                int frenzySec = Mathf.CeilToInt(_fishingSession.FrenzyRemaining);
+                if (frenzySec != _hudLastFrenzySec)
+                {
+                    _hudLastFrenzySec = frenzySec;
+                    _frenzyBannerText.text = $"★ ¡FRENESÍ DE ACTIVIDAD! x2 ({frenzySec}s)";
+                }
             }
 
+            // Clock (solo formatea cuando cambia el minuto)
             float hours = _fishingSession.GameTimeHours;
-            int h = Mathf.FloorToInt(hours) % 24;
-            int m = Mathf.FloorToInt((hours % 1f) * 60f);
-            string ampm = h >= 12 ? "PM" : "AM";
-            int h12 = h % 12;
-            if (h12 == 0) h12 = 12;
-            _clockText.text = $"{h12:00}:{m:00} {ampm}";
-
-            string wLabel;
-            switch (_fishingSession.CurrentWeather)
+            int totalMinutes = Mathf.FloorToInt(hours * 60f);
+            if (totalMinutes != _hudLastClockMinute)
             {
-                case WeatherType.LunaLlena: wLabel = "Luna Llena (+25% Agr.)"; break;
-                case WeatherType.CambioMarea: wLabel = "Cambio Marea (+25% Agr.)"; break;
-                case WeatherType.Tormenta: wLabel = "Tormenta (+25% Agr.)"; break;
-                default: wLabel = "Noche Despejada"; break;
+                _hudLastClockMinute = totalMinutes;
+                int h = (totalMinutes / 60) % 24;
+                int m = totalMinutes % 60;
+                string ampm = h >= 12 ? "PM" : "AM";
+                int h12 = h % 12;
+                if (h12 == 0) h12 = 12;
+                _clockText.text = $"{h12:00}:{m:00} {ampm}";
             }
-            _weatherText.text = $"{wLabel} • N#{_playerState.nochesJugadas}";
 
-            _moneyText.text = $"€{_playerState.dinero}";
-            _multiplierText.text = $"RACHA x{_playerState.multiplicadorRacha:F1}";
-            float streakGlow = Mathf.InverseLerp(1f, 5f, _playerState.multiplicadorRacha);
-            _streakBadgeImage.color = Color.Lerp(new Color(0.10f, 0.16f, 0.26f, 0.9f), new Color(0.52f, 0.14f, 0.04f, 0.96f), streakGlow);
+            // Weather & Night #
+            int weatherKey = (int)_fishingSession.CurrentWeather;
+            if (weatherKey != _hudLastWeatherKey || _playerState.nochesJugadas != _hudLastNightNumber)
+            {
+                _hudLastWeatherKey = weatherKey;
+                _hudLastNightNumber = _playerState.nochesJugadas;
+                string wLabel;
+                switch (_fishingSession.CurrentWeather)
+                {
+                    case WeatherType.LunaLlena: wLabel = "Luna Llena (+25% Agr.)"; break;
+                    case WeatherType.CambioMarea: wLabel = "Cambio Marea (+25% Agr.)"; break;
+                    case WeatherType.Tormenta: wLabel = "Tormenta (+25% Agr.)"; break;
+                    default: wLabel = "Noche Despejada"; break;
+                }
+                _weatherText.text = $"{wLabel} • N#{_playerState.nochesJugadas}";
+            }
 
+            // Money
+            if (_playerState.dinero != _hudLastMoney)
+            {
+                _hudLastMoney = _playerState.dinero;
+                _moneyText.text = $"€{_playerState.dinero}";
+            }
+
+            // Streak
+            int streakDeci = Mathf.RoundToInt(_playerState.multiplicadorRacha * 10f);
+            if (streakDeci != _hudLastStreakDeci)
+            {
+                _hudLastStreakDeci = streakDeci;
+                _multiplierText.text = $"RACHA x{_playerState.multiplicadorRacha:F1}";
+                if (_streakBadgeImage != null)
+                {
+                    float streakGlow = Mathf.InverseLerp(1f, 5f, _playerState.multiplicadorRacha);
+                    _streakBadgeImage.color = Color.Lerp(new Color(0.10f, 0.16f, 0.26f, 0.9f), new Color(0.52f, 0.14f, 0.04f, 0.96f), streakGlow);
+                }
+            }
+
+            // Rod Durability
             float dur = loadout.DurabilityRatio;
-            _durabilityText.text = $"{loadout.Rod.nombre}: {Mathf.RoundToInt(dur * 100)}%";
-            Color durCol = dur > 0.5f ? new Color(0.28f, 0.95f, 0.48f) : (dur > 0.22f ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.30f, 0.28f));
-            _durabilityText.color = durCol;
-            _durabilityMiniBar.value = dur;
-            _durabilityFillImage.color = durCol;
+            int durPct = Mathf.RoundToInt(dur * 100f);
+            if (durPct != _hudLastDurabilityPct || loadout.Rod.id != _hudLastRodId)
+            {
+                _hudLastDurabilityPct = durPct;
+                _hudLastRodId = loadout.Rod.id;
+                _durabilityText.text = $"{loadout.Rod.nombre}: {durPct}%";
+                Color durCol = dur > 0.5f ? new Color(0.28f, 0.95f, 0.48f) : (dur > 0.22f ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.30f, 0.28f));
+                _durabilityText.color = durCol;
+                _durabilityMiniBar.value = dur;
+                if (_durabilityFillImage != null) _durabilityFillImage.color = durCol;
+            }
 
-            _baitHudText.text = $"{loadout.Bait.nombre} ({_playerState.GetBaitStock(loadout.Bait.id)})";
+            // Bait Stock
+            int baitStock = _playerState.GetBaitStock(loadout.Bait.id);
+            if (baitStock != _hudLastBaitStock || loadout.Bait.id != _hudLastBaitId)
+            {
+                _hudLastBaitStock = baitStock;
+                _hudLastBaitId = loadout.Bait.id;
+                _baitHudText.text = $"{loadout.Bait.nombre} ({baitStock})";
+            }
 
+            // Combat HUD
             var fish = _fishingSession.CurrentFish;
             if (state == FishingSessionState.Fighting && fish != null)
             {
                 float tensionPct = _fishingSession.CurrentTension / loadout.EffectivePower;
 
-                _fishNameHudText.text = (fish.Species.esJefe ? "★ " : "") + fish.Species.nombre.ToUpperInvariant();
-                _fishBehaviorHudText.text = fish.GetBehaviorLabel();
-                _fishBehaviorHudText.color = fish.CurrentState == FishAI.FSMState.Fighting_Tired
-                    ? new Color(0.35f, 1f, 0.55f)
-                    : new Color(1f, 0.52f, 0.36f);
+                if (fish.Species.id != _hudLastFishId)
+                {
+                    _hudLastFishId = fish.Species.id;
+                    _fishNameHudText.text = (fish.Species.esJefe ? "★ " : "") + fish.Species.nombre.ToUpperInvariant();
+                }
+
+                int fishStateInt = (int)fish.CurrentState;
+                if (fishStateInt != _hudLastFishState)
+                {
+                    _hudLastFishState = fishStateInt;
+                    _fishBehaviorHudText.text = fish.GetBehaviorLabel();
+                    _fishBehaviorHudText.color = fish.CurrentState == FishAI.FSMState.Fighting_Tired
+                        ? new Color(0.35f, 1f, 0.55f)
+                        : new Color(1f, 0.52f, 0.36f);
+                }
 
                 _tensionBar.value = Mathf.Clamp(tensionPct, 0f, _tensionBar.maxValue);
-                _tensionPercentText.text = $"TENSIÓN: {Mathf.RoundToInt(tensionPct * 100)}%";
-                _distanceText.text = $"Distancia: {Mathf.Max(0, Mathf.RoundToInt(_fishingSession.FishDistance))}m";
-                _brakeText.text = $"Freno: {Mathf.RoundToInt(_fishingSession.BrakeLevel * 100)}% [Rueda / W-S]";
+                int tensionInt = Mathf.RoundToInt(tensionPct * 100f);
+                if (tensionInt != _hudLastTensionPct)
+                {
+                    _hudLastTensionPct = tensionInt;
+                    _tensionPercentText.text = $"TENSIÓN: {tensionInt}%";
+                }
+
+                int distInt = Mathf.Max(0, Mathf.RoundToInt(_fishingSession.FishDistance));
+                if (distInt != _hudLastDistanceInt)
+                {
+                    _hudLastDistanceInt = distInt;
+                    _distanceText.text = $"Distancia: {distInt}m";
+                }
+
+                int brakeInt = Mathf.RoundToInt(_fishingSession.BrakeLevel * 100f);
+                if (brakeInt != _hudLastBrakePct)
+                {
+                    _hudLastBrakePct = brakeInt;
+                    _brakeText.text = $"Freno: {brakeInt}% [Rueda / W-S]";
+                }
 
                 if (modality.HasRockHazard)
                 {
                     bool inRocks = _fishingSession.IsInRockZone;
-                    _rockWarningBarRoot.gameObject.SetActive(inRocks || _fishingSession.Physics.RockAbrasion > 0.05f);
+                    bool showRockWarn = inRocks || _fishingSession.Physics.RockAbrasion > 0.05f;
+                    if (_rockWarningBarRoot.gameObject.activeSelf != showRockWarn) _rockWarningBarRoot.gameObject.SetActive(showRockWarn);
                     _rockWarningBar.value = _fishingSession.Physics.RockAbrasion;
                     if (_rockHazardImage != null)
                     {
@@ -916,12 +1032,22 @@ namespace NightCast.Runtime
                     float tilt = _fishingSession.Physics.KayakTilt;
                     bool dangerTilt = _fishingSession.IsKayakTiltDanger;
                     _kayakBalanceSlider.value = Mathf.Clamp01(0.5f + tilt * 0.5f);
-                    _kayakBalanceFillImage.color = dangerTilt
-                        ? Color.Lerp(new Color(1f, 0.55f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f))
-                        : new Color(0.32f, 0.95f, 0.72f);
-                    _kayakBalanceText.text = dangerTilt
-                        ? (tilt > 0 ? "⚠ ¡VUELCO A DERECHA! PULSA [A] O AFLOJA FRENO" : "⚠ ¡VUELCO A IZQUIERDA! PULSA [D] O AFLOJA FRENO")
-                        : "ESTABILIDAD KAYAK [CONTRAPESA CON A / D]";
+                    if (_kayakBalanceFillImage != null)
+                    {
+                        _kayakBalanceFillImage.color = dangerTilt
+                            ? Color.Lerp(new Color(1f, 0.55f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f))
+                            : new Color(0.32f, 0.95f, 0.72f);
+                    }
+                    int warnState = !dangerTilt ? 0 : (tilt > 0f ? 1 : 2);
+                    if (warnState != _hudLastKayakWarnState)
+                    {
+                        _hudLastKayakWarnState = warnState;
+                        _kayakBalanceText.text = warnState == 0
+                            ? "ESTABILIDAD KAYAK [CONTRAPESA CON A / D]"
+                            : (warnState == 1
+                                ? "⚠ ¡VUELCO A DERECHA! PULSA [A] O AFLOJA FRENO"
+                                : "⚠ ¡VUELCO A IZQUIERDA! PULSA [D] O AFLOJA FRENO");
+                    }
                 }
             }
         }

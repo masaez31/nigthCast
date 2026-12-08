@@ -198,7 +198,7 @@ namespace NightCast.Runtime
                 return;
             }
 
-            if (_portHubPresenter.IsMateoOpen)
+            if (_portHubPresenter != null && _portHubPresenter.IsMateoOpen)
             {
                 if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Escape))
                 {
@@ -207,7 +207,7 @@ namespace NightCast.Runtime
                 return;
             }
 
-            if (_screenRouter.IsActive(ScreenId.Fishing))
+            if (_screenRouter != null && _screenRouter.IsActive(ScreenId.Fishing))
             {
                 UpdateFishingLoop();
             }
