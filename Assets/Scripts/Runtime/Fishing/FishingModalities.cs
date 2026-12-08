@@ -63,6 +63,7 @@ namespace NightCast.Runtime.Fishing
         bool UsesSonar { get; }
         bool UsesKayak { get; }
         bool SupportsPredatorAmbush { get; }
+        float JerkCooldownDuration { get; }
 
         WeatherType RollInitialWeather(IRandomProvider rng);
         FishSpecies PickSpecies(PlayerState player, SonarController sonar, float kayakX, IRandomProvider rng, out bool sonarHit, out bool forcedBoss);
@@ -86,6 +87,7 @@ namespace NightCast.Runtime.Fishing
         public virtual bool UsesSonar => false;
         public virtual bool UsesKayak => false;
         public virtual bool SupportsPredatorAmbush => false;
+        public virtual float JerkCooldownDuration => FishingBalanceConfig.EgingJerkCooldown;
 
         public abstract WeatherType RollInitialWeather(IRandomProvider rng);
 
@@ -180,6 +182,7 @@ namespace NightCast.Runtime.Fishing
         public override bool UsesWorkingLurePhase => true;
         public override bool HasRockHazard => true;
         public override float RockDistanceLimit => FishingBalanceConfig.EspigonRockDistanceLimit;
+        public override float JerkCooldownDuration => FishingBalanceConfig.EgingJerkCooldown;
 
         public override WeatherType RollInitialWeather(IRandomProvider rng)
         {
@@ -217,7 +220,7 @@ namespace NightCast.Runtime.Fishing
         {
             bool sweetSpot = state.Depth >= FishingBalanceConfig.EgingJerkSweetMin && state.Depth <= FishingBalanceConfig.EgingJerkSweetMax;
             state.Depth = Mathf.Max(0.12f, state.Depth - FishingBalanceConfig.EgingJerkLift);
-            state.Attraction += sweetSpot ? 0.34f : 0.16f;
+            state.Attraction += sweetSpot ? FishingBalanceConfig.EgingJerkSweetGain : FishingBalanceConfig.EgingJerkNormalGain;
             state.GaugeValue = Mathf.Clamp01(state.Depth);
             return new JerkOutcome(
                 true,
@@ -244,6 +247,7 @@ namespace NightCast.Runtime.Fishing
         public override bool HasRockHazard => true;
         public override float RockDistanceLimit => FishingBalanceConfig.AcantiladosRockDistanceLimit;
         public override bool SupportsPredatorAmbush => true;
+        public override float JerkCooldownDuration => FishingBalanceConfig.SpinningJerkCooldown;
 
         public override WeatherType RollInitialWeather(IRandomProvider rng)
         {
@@ -289,7 +293,7 @@ namespace NightCast.Runtime.Fishing
 
         public override JerkOutcome PerformJerk(ref LureWorkState state)
         {
-            state.Attraction += 0.24f;
+            state.Attraction += FishingBalanceConfig.SpinningJerkGain;
             state.GaugeValue = Mathf.Clamp01(state.Attraction);
             return new JerkOutcome(true, "¡PASEANTE VIVO!", new Color(0.35f, 1f, 0.78f));
         }

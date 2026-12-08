@@ -941,7 +941,7 @@ namespace NightCast.Runtime
                 _multiplierText.text = $"RACHA x{_playerState.multiplicadorRacha:F1}";
                 if (_streakBadgeImage != null)
                 {
-                    float streakGlow = Mathf.InverseLerp(1f, 5f, _playerState.multiplicadorRacha);
+                    float streakGlow = Mathf.InverseLerp(1f, FishingBalanceConfig.StreakCap, _playerState.multiplicadorRacha);
                     _streakBadgeImage.color = Color.Lerp(new Color(0.10f, 0.16f, 0.26f, 0.9f), new Color(0.52f, 0.14f, 0.04f, 0.96f), streakGlow);
                 }
             }

@@ -55,9 +55,9 @@ namespace NightCast.Core
             if (accionPotenciaBase <= 0f) accionPotenciaBase = 1f;
             if (potenciaEfectivaTotal <= 0f) potenciaEfectivaTotal = accionPotenciaBase;
 
-            // Rotura de cana si el freno esta bloqueado (~100%) ante tension >= 150% de su accion
+            // Rotura de cana si el freno esta bloqueado (~100%) ante tension >= 125% de la potencia efectiva
             if (coeficienteFreno >= FishingBalanceConfig.RodBreakBrakeThreshold &&
-                tensionActual >= accionPotenciaBase * FishingBalanceConfig.RodBreakActionMultiplier)
+                tensionActual >= potenciaEfectivaTotal * FishingBalanceConfig.RodBreakEffectiveMultiplier)
             {
                 return TensionState.RodBroken;
             }

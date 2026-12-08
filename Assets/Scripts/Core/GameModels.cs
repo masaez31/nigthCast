@@ -411,10 +411,10 @@ namespace NightCast.Core
                 nombre = "Caña Telescópica Básica",
                 modalidadOptima = FishingModality.Surfcasting,
                 accionPotencia = 56f,
-                elasticidad = 22f,
+                elasticidad = 12f,
                 durabilidadMax = 100f,
                 durabilidadActual = 100f,
-                costeReparacion = 12f,
+                costeReparacion = 19f,
                 precio = 0,
                 spriteName = "Art/rod_basica",
                 descripcion = "Caña familiar de iniciación. Reparación muy barata, ideal para farmear en la playa."
@@ -425,11 +425,11 @@ namespace NightCast.Core
                 nombre = "Caña Eging Especialista",
                 modalidadOptima = FishingModality.Eging,
                 accionPotencia = 72f,
-                elasticidad = 30f,
+                elasticidad = 16f,
                 durabilidadMax = 110f,
                 durabilidadActual = 110f,
-                costeReparacion = 28f,
-                precio = 140,
+                costeReparacion = 45f,
+                precio = 180,
                 spriteName = "Art/rod_eging",
                 descripcion = "Puntera ultrasensible y gran elasticidad para evitar desgarrar los tentáculos en el espigón."
             },
@@ -439,11 +439,11 @@ namespace NightCast.Core
                 nombre = "Caña Carbono Spinning",
                 modalidadOptima = FishingModality.Spinning,
                 accionPotencia = 108f,
-                elasticidad = 15f,
+                elasticidad = 8f,
                 durabilidadMax = 100f,
                 durabilidadActual = 100f,
-                costeReparacion = 70f,
-                precio = 320,
+                costeReparacion = 112f,
+                precio = 400,
                 spriteName = "Art/rod_carbono",
                 descripcion = "Alto módulo de carbono para depredadores en acantilados. ¡Reparación muy costosa!"
             },
@@ -453,11 +453,11 @@ namespace NightCast.Core
                 nombre = "Caña Jigging / Kayak Heavy",
                 modalidadOptima = FishingModality.Kayak,
                 accionPotencia = 160f,
-                elasticidad = 20f,
+                elasticidad = 11f,
                 durabilidadMax = 140f,
                 durabilidadActual = 140f,
-                costeReparacion = 105f,
-                precio = 680,
+                costeReparacion = 168f,
+                precio = 850,
                 spriteName = "Art/rod_kayak",
                 descripcion = "Diseñada para aguantar las embestidas brutales de los grandes pelágicos en alta mar."
             }
@@ -482,10 +482,10 @@ namespace NightCast.Core
                 id = "reel_surf",
                 nombre = "Carrete Surfcasting Gran Bobina",
                 frenoMaximoMult = 1.15f,
-                suavidad = 4f,
+                suavidad = 2f,
                 velocidadRecogida = 10.8f,
                 capacidadHilo = 175f,
-                precio = 110,
+                precio = 140,
                 spriteName = "Art/reel_surf",
                 descripcion = "Bobina ancha de gran capacidad y freno progresivo para lances largos."
             },
@@ -494,10 +494,10 @@ namespace NightCast.Core
                 id = "reel_spinning",
                 nombre = "Carrete Ligero y Preciso",
                 frenoMaximoMult = 1.28f,
-                suavidad = 8f,
+                suavidad = 4f,
                 velocidadRecogida = 13.5f,
                 capacidadHilo = 190f,
-                precio = 260,
+                precio = 330,
                 spriteName = "Art/reel_spinning",
                 descripcion = "Recogida veloz y freno de precisión para depredadores de acantilado."
             },
@@ -506,10 +506,10 @@ namespace NightCast.Core
                 id = "reel_heavy",
                 nombre = "Carrete Multiplicador Alta Mar",
                 frenoMaximoMult = 1.50f,
-                suavidad = 13f,
+                suavidad = 7f,
                 velocidadRecogida = 16.0f,
                 capacidadHilo = 260f,
-                precio = 540,
+                precio = 680,
                 spriteName = "Art/reel_heavy",
                 descripcion = "Multiplicador de tambor giratorio capaz de frenar al mismísimo Atún Rojo Gigante."
             }
@@ -522,7 +522,7 @@ namespace NightCast.Core
                 id = "line_mono",
                 nombre = "Monofilamento",
                 tipo = LineType.Monofilamento,
-                elasticidadBonus = 8f,
+                elasticidadBonus = 4f,
                 resistenciaMult = 1.0f,
                 resistenciaRoce = 0.05f,
                 bonusPicada = 0f,
@@ -535,11 +535,11 @@ namespace NightCast.Core
                 id = "line_pe",
                 nombre = "Trenzado PE",
                 tipo = LineType.TrenzadoPE,
-                elasticidadBonus = -4f,
+                elasticidadBonus = -2f,
                 resistenciaMult = 1.35f,
                 resistenciaRoce = 0.25f,
                 bonusPicada = 0.05f,
-                precio = 150,
+                precio = 190,
                 spriteName = "Art/line_pe",
                 descripcion = "Alta resistencia sin elasticidad: aguanta tensiones extremas y transmite cada toque."
             },
@@ -548,11 +548,11 @@ namespace NightCast.Core
                 id = "line_fluoro",
                 nombre = "Bajo de Fluorocarbono",
                 tipo = LineType.Fluorocarbono,
-                elasticidadBonus = 4f,
+                elasticidadBonus = 2f,
                 resistenciaMult = 1.22f,
                 resistenciaRoce = 0.82f,
                 bonusPicada = 0.22f,
-                precio = 240,
+                precio = 300,
                 spriteName = "Art/line_fluoro",
                 descripcion = "Invisible bajo el agua y altamente resistente al roce con rocas afiladas."
             }
@@ -565,7 +565,7 @@ namespace NightCast.Core
                 id = "bait_tita",
                 nombre = "Tita",
                 modalidadCompatible = FishingModality.Surfcasting,
-                precio = 6,
+                precio = 9,
                 cantidadPack = 5,
                 esConsumible = true,
                 esArtificial = false,
@@ -577,7 +577,7 @@ namespace NightCast.Core
                 id = "bait_gambon",
                 nombre = "Gambón con Licra",
                 modalidadCompatible = FishingModality.Surfcasting,
-                precio = 14,
+                precio = 20,
                 cantidadPack = 5,
                 esConsumible = true,
                 esArtificial = false,
@@ -589,7 +589,7 @@ namespace NightCast.Core
                 id = "bait_pajarito",
                 nombre = "Pajarito Eging",
                 modalidadCompatible = FishingModality.Eging,
-                precio = 24,
+                precio = 34,
                 cantidadPack = 2,
                 esConsumible = false,
                 esArtificial = true,
@@ -601,7 +601,7 @@ namespace NightCast.Core
                 id = "bait_minnow",
                 nombre = "Minnow / Paseante",
                 modalidadCompatible = FishingModality.Spinning,
-                precio = 42,
+                precio = 56,
                 cantidadPack = 2,
                 esConsumible = false,
                 esArtificial = true,
@@ -613,7 +613,7 @@ namespace NightCast.Core
                 id = "bait_jig",
                 nombre = "Metal Jig",
                 modalidadCompatible = FishingModality.Kayak,
-                precio = 68,
+                precio = 88,
                 cantidadPack = 2,
                 esConsumible = false,
                 esArtificial = true,
@@ -629,7 +629,7 @@ namespace NightCast.Core
                 id = "lic_espigon",
                 nombre = "Licencia del Espigón (N2)",
                 location = FishingLocation.Espigon,
-                precio = 110,
+                precio = 140,
                 reyRequeridoId = "boss_sargo",
                 reyRequeridoNombre = "El Gran Sargo Real",
                 descripcion = "Permiso nocturno para pescar cefalópodos a Eging desde los bloques del puerto."
@@ -639,7 +639,7 @@ namespace NightCast.Core
                 id = "lic_acantilados",
                 nombre = "Licencia Acantilados (N3)",
                 location = FishingLocation.Acantilados,
-                precio = 280,
+                precio = 360,
                 reyRequeridoId = "boss_calamar",
                 reyRequeridoNombre = "El Calamar Fantasma",
                 descripcion = "Acceso a la costa escarpada de Spinning donde acechan grandes depredadores."
@@ -649,7 +649,7 @@ namespace NightCast.Core
                 id = "lic_altamar",
                 nombre = "Licencia Alta Mar y Kayak (N4)",
                 location = FishingLocation.AltaMar,
-                precio = 580,
+                precio = 720,
                 reyRequeridoId = "boss_llampuga",
                 reyRequeridoNombre = "La Llampuga Dorada",
                 descripcion = "Permiso de embarcación en mar abierto con sonda electrónica y kayak equipado."
@@ -662,28 +662,28 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_mabre", nombre = "Mabre (Herrera)", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 0.35f, pesoMax = 1.15f, fuerzaBase = 22f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 0.35f, pesoMax = 1.15f, fuerzaBase = 25f, precioBase = 14, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 0.8f, ceboPreferidoId = "bait_tita", spriteName = "Art/fish_mabre",
                 lore = "Habitual en playas de arena fina al anochecer. Ideal para encadenar rachas rápidas."
             },
             new FishSpecies
             {
                 id = "fish_dorada", nombre = "Dorada", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 0.7f, pesoMax = 2.5f, fuerzaBase = 32f, precioBase = 22, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
+                pesoMin = 0.7f, pesoMax = 2.5f, fuerzaBase = 36f, precioBase = 20, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
                 agresividad = 1.0f, ceboPreferidoId = "bait_tita", spriteName = "Art/fish_dorada",
                 lore = "Reina plateada de la orilla mediterránea. Desconfiada: tantea la tita antes de clavar."
             },
             new FishSpecies
             {
                 id = "fish_sargo", nombre = "Sargo", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 0.8f, pesoMax = 2.3f, fuerzaBase = 38f, precioBase = 24, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
+                pesoMin = 0.8f, pesoMax = 2.3f, fuerzaBase = 43f, precioBase = 22, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
                 agresividad = 1.15f, ceboPreferidoId = "bait_gambon", spriteName = "Art/fish_sargo",
                 lore = "Luchador tenaz de lomo plateado que adora el gambón con licra."
             },
             new FishSpecies
             {
                 id = "boss_sargo", nombre = "El Gran Sargo Real", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 3.2f, pesoMax = 5.8f, fuerzaBase = 68f, precioBase = 38, esJefe = true, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
+                pesoMin = 3.2f, pesoMax = 5.8f, fuerzaBase = 76f, precioBase = 34, esJefe = true, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
                 agresividad = 1.45f, ceboPreferidoId = "bait_gambon", spriteName = "Art/boss_sargo",
                 lore = "REY DE LA PLAYA. Viejo sargo lleno de cicatrices y anzuelos rotos. Sus tirones secos al fondo parten líneas finas."
             },
@@ -692,21 +692,21 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_sepia", nombre = "Sepia", location = FishingLocation.Espigon, modalidad = FishingModality.Eging,
-                pesoMin = 0.6f, pesoMax = 1.9f, fuerzaBase = 36f, precioBase = 32, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 0.6f, pesoMax = 1.9f, fuerzaBase = 44f, precioBase = 21, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
                 agresividad = 0.9f, ceboPreferidoId = "bait_pajarito", spriteName = "Art/fish_sepia",
                 lore = "Se pega al fondo cerca de los bloques. Peso muerto constante y chorros de tinta."
             },
             new FishSpecies
             {
                 id = "fish_calamar", nombre = "Calamar Común", location = FishingLocation.Espigon, modalidad = FishingModality.Eging,
-                pesoMin = 0.7f, pesoMax = 2.4f, fuerzaBase = 44f, precioBase = 38, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 0.7f, pesoMax = 2.4f, fuerzaBase = 54f, precioBase = 25, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.15f, ceboPreferidoId = "bait_pajarito", spriteName = "Art/fish_calamar",
                 lore = "Cazador nocturno atraído por las farolas. ¡Si tiras demasiado fuerte desgarras sus tentáculos!"
             },
             new FishSpecies
             {
                 id = "boss_calamar", nombre = "El Calamar Fantasma", location = FishingLocation.Espigon, modalidad = FishingModality.Eging,
-                pesoMin = 3.0f, pesoMax = 6.2f, fuerzaBase = 78f, precioBase = 62, esJefe = true, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 3.0f, pesoMax = 6.2f, fuerzaBase = 95f, precioBase = 40, esJefe = true, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.5f, ceboPreferidoId = "bait_pajarito", spriteName = "Art/boss_calamar",
                 lore = "REY DEL ESPIGÓN. Cefalópodo bioluminiscente gigante. Exige tensión milimétrica ante sus chorros propulsivos."
             },
@@ -715,28 +715,28 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_lubina", nombre = "Lubina", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 1.4f, pesoMax = 4.6f, fuerzaBase = 58f, precioBase = 34, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 1.4f, pesoMax = 4.6f, fuerzaBase = 80f, precioBase = 15, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.25f, ceboPreferidoId = "bait_minnow", spriteName = "Art/fish_lubina",
                 lore = "Acecha en la espuma blanca de las rocas. Ataque eléctrico sobre paseantes en movimiento."
             },
             new FishSpecies
             {
                 id = "fish_anjova", nombre = "Anjova", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 2.2f, pesoMax = 6.4f, fuerzaBase = 74f, precioBase = 36, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
+                pesoMin = 2.2f, pesoMax = 6.4f, fuerzaBase = 102f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
                 agresividad = 1.45f, ceboPreferidoId = "bait_minnow", spriteName = "Art/fish_anjova",
                 lore = "Depredador feroz de mandíbula afilada que da cabeceos salvajes buscando rozar la roca."
             },
             new FishSpecies
             {
                 id = "fish_palometon", nombre = "Palometón", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 3.8f, pesoMax = 10.5f, fuerzaBase = 92f, precioBase = 35, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 3.8f, pesoMax = 10.5f, fuerzaBase = 127f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.55f, ceboPreferidoId = "bait_minnow", spriteName = "Art/fish_palometon",
                 lore = "Coloso costero de carreras interminables. Puede emboscar a presas menores durante el combate."
             },
             new FishSpecies
             {
                 id = "boss_llampuga", nombre = "La Llampuga Dorada", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 5.5f, pesoMax = 12.5f, fuerzaBase = 112f, precioBase = 55, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
+                pesoMin = 5.5f, pesoMax = 12.5f, fuerzaBase = 155f, precioBase = 25, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
                 agresividad = 1.75f, ceboPreferidoId = "bait_minnow", spriteName = "Art/boss_llampuga",
                 lore = "REINA DE LOS ACANTILADOS. Hiperactiva y acrobática: salta fuera del agua provocando caídas y picos brutales de tensión."
             },
@@ -745,21 +745,21 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_bacoreta", nombre = "Bacoreta", location = FishingLocation.AltaMar, modalidad = FishingModality.Kayak,
-                pesoMin = 3.5f, pesoMax = 8.5f, fuerzaBase = 98f, precioBase = 38, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 3.5f, pesoMax = 8.5f, fuerzaBase = 145f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.45f, ceboPreferidoId = "bait_jig", spriteName = "Art/fish_bacoreta",
                 lore = "Torpedo pelágico que patrulla en bancos detectables por la sonda del kayak."
             },
             new FishSpecies
             {
                 id = "fish_serviola", nombre = "Serviola (Pez Limón)", location = FishingLocation.AltaMar, modalidad = FishingModality.Kayak,
-                pesoMin = 6.5f, pesoMax = 18.0f, fuerzaBase = 128f, precioBase = 32, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 6.5f, pesoMax = 18.0f, fuerzaBase = 190f, precioBase = 13, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.65f, ceboPreferidoId = "bait_jig", spriteName = "Art/fish_serviola",
                 lore = "Potente cazador de profundidades capaz de escorar el kayak con sus arrancadas laterales."
             },
             new FishSpecies
             {
                 id = "boss_atun", nombre = "El Coloso del Abismo", location = FishingLocation.AltaMar, modalidad = FishingModality.Kayak,
-                pesoMin = 48.0f, pesoMax = 96.0f, fuerzaBase = 168f, precioBase = 26, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 48.0f, pesoMax = 96.0f, fuerzaBase = 248f, precioBase = 11, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 2.0f, ceboPreferidoId = "bait_jig", spriteName = "Art/boss_atun",
                 lore = "REY DE ALTA MAR — ATÚN ROJO GIGANTE. Bestia legendaria de las noches de tormenta. Arrastra el kayak y lleva cualquier equipo al límite."
             }

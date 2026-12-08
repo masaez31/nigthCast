@@ -493,7 +493,7 @@ namespace NightCast.Runtime.UI
                 $"Especies nuevas descubiertas: {stats.newSpeciesCount}\n" +
                 $"Reyes derrotados esta noche: {stats.bossesDefeatedThisNight}\n" +
                 $"Mayor ejemplar: {bestFish}\n" +
-                $"Mejor racha alcanzada: x{Mathf.Clamp(1f + stats.maxStreakReached * 0.15f, 1f, 5f):F1}\n" +
+                $"Mejor racha alcanzada: x{Mathf.Clamp(1f + stats.maxStreakReached * FishingBalanceConfig.StreakStep, 1f, FishingBalanceConfig.StreakCap):F1}\n" +
                 $"Ingresos de la noche: +€{stats.moneyEarned}\n" +
                 $"Reputación ganada: +{stats.reputationGained} XP\n" +
                 $"Incidencias: {stats.linesBroken} roturas sedal, {stats.rodsBroken} roturas caña\n" +

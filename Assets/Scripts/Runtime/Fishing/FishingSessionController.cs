@@ -79,10 +79,13 @@ namespace NightCast.Runtime.Fishing
         private readonly CountdownTimer _nextFrenzyTimer = new CountdownTimer();
         private readonly CountdownTimer _lightningTimer = new CountdownTimer();
         private readonly CountdownTimer _jerkCooldownTimer = new CountdownTimer();
+        private readonly CountdownTimer _dryCastTimer = new CountdownTimer();
 
         private bool _sessionActive;
         private bool _bossMusicPlaying;
         private bool _loadoutDirty = true;
+        private bool _isDryCast;
+        private float _slipWarningCooldown;
         private LureWorkState _lureState = LureWorkState.CreateInitial();
 
         public FishingSessionState State { get; private set; } = FishingSessionState.Idle;
@@ -289,7 +292,7 @@ namespace NightCast.Runtime.Fishing
             JerkOutcome outcome = _modality.PerformJerk(ref _lureState);
             if (!outcome.Applied) return;
 
-            _jerkCooldownTimer.Start(FishingBalanceConfig.JerkCooldownDuration);
+            _jerkCooldownTimer.Start(_modality.JerkCooldownDuration);
             RodJerkAnim = FishingBalanceConfig.RodJerkAnimationStrength;
             _callbacks.OnPlaySfx("sfx_jerk", 0.72f, _rng.Range(0.95f, 1.15f));
             _callbacks.OnFloatingText(outcome.FloatingText, outcome.TextColor, new Vector2(0, 60), 30, 1.0f);
@@ -424,8 +427,11 @@ namespace NightCast.Runtime.Fishing
                 locationName = GameCatalog.GetLocationTitle(location)
             };
 
+            _economyService.ResetNightStreak(_playerState);
             CurrentWeather = _modality.RollInitialWeather(_rng);
             _bossMusicPlaying = false;
+            _isDryCast = false;
+            _slipWarningCooldown = 0f;
             GameTimeHours = FishingBalanceConfig.NightStartHour;
             IsFrenzyActive = false;
             IsInRockZone = false;
@@ -464,6 +470,8 @@ namespace NightCast.Runtime.Fishing
             _nextFrenzyTimer.Cancel();
             _lightningTimer.Cancel();
             _jerkCooldownTimer.Cancel();
+            _dryCastTimer.Cancel();
+            _isDryCast = false;
         }
 
         private void TickFrenzyEvent(float dt)
@@ -555,8 +563,29 @@ namespace NightCast.Runtime.Fishing
             FishSpecies selected = _modality.PickSpecies(_playerState, _sonar, KayakX, _rng, out bool sonarHit, out bool forcedBoss);
             float hookBonus = _economyService.GetHookReflexBonus(_playerState);
             _cachedLoadout = _playerState.GetEquippedLoadout();
+            float castDistNorm = CoreMath.InverseLerp(FishingBalanceConfig.CastMinDistance, FishingBalanceConfig.CastMaxDistance, CastDistance);
 
-            _currentFish = new FishAI(selected, CurrentWeather, hookBonus, IsFrenzyActive, _cachedLoadout.Line.bonusPicada, !forcedBoss, _rng);
+            // Posibilidad real de lance sin picada (0% en Frenesi o sobre marca de sonda en Kayak)
+            _isDryCast = !_modality.UsesWorkingLurePhase &&
+                         !IsFrenzyActive &&
+                         !sonarHit &&
+                         !forcedBoss &&
+                         _rng.NextFloat() < FishingBalanceConfig.DryCastChance;
+
+            if (_isDryCast)
+            {
+                _currentFish = null;
+                State = FishingSessionState.WaitingBite;
+                float dryWait = _rng.Range(FishingBalanceConfig.WaitBiteMin, FishingBalanceConfig.WaitBiteMax);
+                dryWait *= CoreMath.Clamp(1.0f - _cachedLoadout.Line.bonusPicada, 0.65f, 1.0f);
+                dryWait *= (1.15f - castDistNorm * FishingBalanceConfig.CastDistanceBiteBonus);
+                _dryCastTimer.Start(CoreMath.Max(3.5f, dryWait));
+                _callbacks.OnStarliteStateChanged(true);
+                _callbacks.OnFishingLog($"Esperando picada a {CoreMath.RoundToInt(CastDistance)}m... Vigila el starlite.");
+                return;
+            }
+
+            _currentFish = new FishAI(selected, CurrentWeather, hookBonus, IsFrenzyActive, _cachedLoadout.Line.bonusPicada, !forcedBoss, _rng, castDistNorm);
 
             if (forcedBoss)
             {
@@ -628,6 +657,21 @@ namespace NightCast.Runtime.Fishing
 
         private void TickWaitingBite(FishingInputFrame input, float dt)
         {
+            if (_isDryCast)
+            {
+                _callbacks.OnStarliteUpdated(false, false);
+                if (_dryCastTimer.Tick(dt))
+                {
+                    _isDryCast = false;
+                    _callbacks.OnStarliteStateChanged(false);
+                    _callbacks.OnFishingLog("Nada picó en este lance. Prueba a lanzar más lejos o cambiar de cebo.");
+                    _callbacks.OnFloatingText("SIN PICADA", new Color(0.70f, 0.82f, 0.94f), new Vector2(0, 70), 34, 1.5f);
+                    State = FishingSessionState.Resolution;
+                    _resetTimer.Start(1.5f);
+                }
+                return;
+            }
+
             if (_currentFish == null) return;
 
             var prev = _currentFish.CurrentState;
@@ -814,6 +858,13 @@ namespace NightCast.Runtime.Fishing
                 _playerState.SetRodDurability(rod.id, rod.durabilidadActual - wear);
                 _loadoutDirty = true;
             }
+            else if (tensionResult == FishingPhysics.TensionState.Optimal &&
+                     tensionPct >= FishingBalanceConfig.NormalWearTensionThreshold)
+            {
+                float baseWear = dt * FishingBalanceConfig.NormalCombatRodWearPerSec;
+                _playerState.SetRodDurability(rod.id, rod.durabilidadActual - baseWear);
+                _loadoutDirty = true;
+            }
 
             // Rocas sumergidas (Niveles 2 y 3)
             if (_modality.HasRockHazard)
@@ -841,7 +892,7 @@ namespace NightCast.Runtime.Fishing
             if (_modality.UsesKayak)
             {
                 float latPull = (_currentFish.CurrentState == FishAI.FSMState.Fighting_Tired ? 0.15f : 1.0f)
-                                * (_currentFish.Species.fuerzaBase / 115f)
+                                * (_currentFish.Species.fuerzaBase / FishingBalanceConfig.KayakLateralForceDivisor)
                                 * _currentFish.LateralDirection;
                 bool capsized = _physics.UpdateKayakStability(
                     latPull, BrakeLevel, input.HorizontalAxis,
@@ -875,22 +926,45 @@ namespace NightCast.Runtime.Fishing
                 }
             }
 
-            // Avance / Retroceso del pez
+            // Avance / Retroceso del pez (con freno efectivo: elimina exploit de Freno 0%)
+            if (_slipWarningCooldown > 0f) _slipWarningCooldown -= dt;
             bool optimalZone = tensionPct < FishingBalanceConfig.OptimalTensionThreshold;
-            if (optimalZone && input.PrimaryHeld)
+            bool isTired = _currentFish.CurrentState == FishAI.FSMState.Fighting_Tired;
+
+            if (BrakeLevel < FishingBalanceConfig.MinBrakeToEngageDrag)
             {
-                float reelSpeed = reel.velocidadRecogida;
-                if (_currentFish.CurrentState == FishAI.FSMState.Fighting_Tired)
+                float runAway = (_currentFish.Species.fuerzaBase / 24f) * 1.25f;
+                FishDistance += dt * CoreMath.Clamp(runAway, 3.0f, 14.0f);
+                if (input.PrimaryHeld && _slipWarningCooldown <= 0f)
                 {
-                    reelSpeed *= FishingBalanceConfig.TiredReelSpeedMultiplier;
+                    _slipWarningCooldown = 2.0f;
+                    _callbacks.OnFishingLog("¡El carrete patina! Sube el freno [W / Rueda] para poder frenar y recoger al pez.");
+                    _callbacks.OnFloatingText("¡SUBE EL FRENO!", new Color(1f, 0.78f, 0.25f), new Vector2(0, 90), 34, 1.3f);
                 }
-                FishDistance -= dt * reelSpeed;
-                _currentFish.DrainStamina(dt * FishingBalanceConfig.OptimalStaminaDrainRate);
             }
-            else if (fishPull > playerPull && BrakeLevel < 0.85f)
+            else
             {
-                float runAway = (_currentFish.Species.fuerzaBase / 32f) * (1.15f - BrakeLevel);
-                FishDistance += dt * CoreMath.Clamp(runAway, 2.2f, 9.5f);
+                float dragForce = _cachedLoadout.EffectivePower * BrakeLevel;
+                float holdRatio = dragForce / CoreMath.Max(1f, fishPull);
+
+                if (optimalZone && input.PrimaryHeld && (isTired || holdRatio >= FishingBalanceConfig.MinEffectiveBrakeRatio))
+                {
+                    float speedFactor = isTired
+                        ? (1.35f * CoreMath.Min(1f, BrakeLevel / 0.30f))
+                        : CoreMath.Min(1f, ((holdRatio - FishingBalanceConfig.MinEffectiveBrakeRatio) / 0.55f) + 0.25f);
+                    FishDistance -= dt * reel.velocidadRecogida * speedFactor;
+                    _currentFish.DrainStamina(dt * (11f + 6f * speedFactor));
+                }
+                else if (!isTired)
+                {
+                    float runAway = (_currentFish.Species.fuerzaBase / 28f) * CoreMath.Max(0.25f, 1.20f - BrakeLevel);
+                    FishDistance += dt * CoreMath.Clamp(runAway, 2.2f, 12.5f);
+                    if (input.PrimaryHeld && optimalZone && holdRatio < FishingBalanceConfig.MinEffectiveBrakeRatio && _slipWarningCooldown <= 0f)
+                    {
+                        _slipWarningCooldown = 2.5f;
+                        _callbacks.OnFishingLog("Freno demasiado flojo: ¡el pez saca hilo! Sube el freno [W / Rueda] con cuidado.");
+                    }
+                }
             }
 
             // Captura o vaciado de bobina

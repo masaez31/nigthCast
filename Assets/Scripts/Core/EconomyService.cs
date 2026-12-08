@@ -15,7 +15,12 @@ namespace NightCast.Core
         {
             var result = new CaptureRewardResult();
 
-            float finalPrice = fish.precioBase * weight * player.multiplicadorRacha;
+            float effectiveWeight = weight <= FishingBalanceConfig.WeightDiminishingThreshold
+                ? weight
+                : FishingBalanceConfig.WeightDiminishingThreshold +
+                  CoreMath.Pow(weight - FishingBalanceConfig.WeightDiminishingThreshold, FishingBalanceConfig.WeightDiminishingExponent);
+
+            float finalPrice = fish.precioBase * effectiveWeight * player.multiplicadorRacha;
             int earned = CoreMath.Max(5, CoreMath.RoundToInt(finalPrice));
             player.dinero += earned;
 
@@ -23,7 +28,10 @@ namespace NightCast.Core
             player.reputacionXP += repGain;
 
             player.rachaActual++;
-            player.multiplicadorRacha = CoreMath.Clamp(1.0f + (player.rachaActual * 0.15f), 1.0f, 5.0f);
+            player.multiplicadorRacha = CoreMath.Clamp(
+                1.0f + (player.rachaActual * FishingBalanceConfig.StreakStep),
+                1.0f,
+                FishingBalanceConfig.StreakCap);
 
             var rec = player.GetOrCreateRecord(fish.id);
             result.isNewSpecies = !rec.discovered;
@@ -70,6 +78,13 @@ namespace NightCast.Core
 
         public void HandleEscapeOrBreak(PlayerState player)
         {
+            player.rachaActual = 0;
+            player.multiplicadorRacha = 1.0f;
+        }
+
+        public void ResetNightStreak(PlayerState player)
+        {
+            if (player == null) return;
             player.rachaActual = 0;
             player.multiplicadorRacha = 1.0f;
         }
@@ -202,11 +217,11 @@ namespace NightCast.Core
         }
 
         /// <summary>
-        /// Atributo progresivo: Reflejos de Clavado (amplia la ventana de hooking hasta +0.65s).
+        /// Atributo progresivo: Reflejos de Clavado (amplia la ventana de hooking hasta +0.315s).
         /// </summary>
         public float GetHookReflexBonus(PlayerState player)
         {
-            return (GetReputationLevel(player) - 1) * 0.07f;
+            return (GetReputationLevel(player) - 1) * FishingBalanceConfig.HookReflexBonusPerLevel;
         }
 
         /// <summary>

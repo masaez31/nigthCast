@@ -80,7 +80,8 @@ namespace NightCast.Core
             bool isFrenzy,
             float lineBiteBonus,
             bool allowMonsterRng = true,
-            IRandomProvider rng = null)
+            IRandomProvider rng = null,
+            float castDistanceNorm = 0.5f)
         {
             _rng = rng ?? SystemRandomProvider.Shared;
             _fsm = new CoreStateMachine();
@@ -143,10 +144,12 @@ namespace NightCast.Core
             // Especies desconfiadas dan 1-2 toques previos antes de comer
             _nibblesRemaining = Species.esDesconfiado ? _rng.Range(1, 3) : 0;
 
-            float baseWait = _rng.Range(2.2f, 4.6f);
-            if (isFrenzy) baseWait *= 0.5f;
+            float baseWait = _rng.Range(FishingBalanceConfig.WaitBiteMin, FishingBalanceConfig.WaitBiteMax);
+            if (isFrenzy) baseWait *= 0.55f;
             baseWait *= CoreMath.Clamp(1.0f - lineBiteBonus, 0.65f, 1.0f);
-            _stateTimer.Start(CoreMath.Max(0.8f, baseWait));
+            float distMult = 1.15f - CoreMath.Clamp01(castDistanceNorm) * FishingBalanceConfig.CastDistanceBiteBonus;
+            baseWait *= distMult;
+            _stateTimer.Start(CoreMath.Max(1.2f, baseWait));
             LateralDirection = _rng.NextFloat() < 0.5f ? -1f : 1f;
 
             _fsm.SetState(_idleState);
@@ -181,11 +184,12 @@ namespace NightCast.Core
             if (CurrentState == FSMState.Bite)
             {
                 float progress = BiteWindowProgress; // 1.0 = recien pico, 0.0 = casi acaba
-                if (progress >= 0.28f && progress <= 0.88f)
+                if (progress >= FishingBalanceConfig.HookPerfectMinProgress &&
+                    progress <= FishingBalanceConfig.HookPerfectMaxProgress)
                 {
                     quality = HookQuality.Perfect;
                 }
-                else if (progress >= 0.14f)
+                else if (progress >= FishingBalanceConfig.HookGoodMinProgress)
                 {
                     quality = HookQuality.Good;
                 }
@@ -202,7 +206,7 @@ namespace NightCast.Core
 
             if (CurrentState == FSMState.Nibbling)
             {
-                if (_rng.NextFloat() < 0.45f)
+                if (_rng.NextFloat() < FishingBalanceConfig.NibblePrematureHookChance)
                 {
                     quality = HookQuality.Poor;
                     HookResult = HookQuality.Poor;
