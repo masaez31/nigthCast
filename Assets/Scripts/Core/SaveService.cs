@@ -83,6 +83,7 @@ namespace NightCast.Core
             if (!s.ownedRodIds.Contains("rod_basica")) s.ownedRodIds.Add("rod_basica");
             if (!s.ownedReelIds.Contains("reel_basico")) s.ownedReelIds.Add("reel_basico");
             if (!s.ownedLineIds.Contains("line_mono")) s.ownedLineIds.Add("line_mono");
+            s.RebuildIndices();
         }
     }
 }

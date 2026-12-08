@@ -1,5 +1,3 @@
-using UnityEngine;
-
 namespace NightCast.Core
 {
     public struct CaptureRewardResult
@@ -18,14 +16,14 @@ namespace NightCast.Core
             var result = new CaptureRewardResult();
 
             float finalPrice = fish.precioBase * weight * player.multiplicadorRacha;
-            int earned = Mathf.Max(5, Mathf.RoundToInt(finalPrice));
+            int earned = CoreMath.Max(5, CoreMath.RoundToInt(finalPrice));
             player.dinero += earned;
 
-            int repGain = Mathf.RoundToInt((fish.esJefe ? 120f : 18f) + weight * 6f);
+            int repGain = CoreMath.RoundToInt((fish.esJefe ? 120f : 18f) + weight * 6f);
             player.reputacionXP += repGain;
 
             player.rachaActual++;
-            player.multiplicadorRacha = Mathf.Clamp(1.0f + (player.rachaActual * 0.15f), 1.0f, 5.0f);
+            player.multiplicadorRacha = CoreMath.Clamp(1.0f + (player.rachaActual * 0.15f), 1.0f, 5.0f);
 
             var rec = player.GetOrCreateRecord(fish.id);
             result.isNewSpecies = !rec.discovered;
@@ -80,9 +78,9 @@ namespace NightCast.Core
         {
             float lost = rod.durabilidadMax - rod.durabilidadActual;
             if (lost <= 0.05f) return 0;
-            float ratio = lost / Mathf.Max(1f, rod.durabilidadMax);
-            int cost = Mathf.RoundToInt(rod.costeReparacion * ratio);
-            return Mathf.Max(1, cost);
+            float ratio = lost / CoreMath.Max(1f, rod.durabilidadMax);
+            int cost = CoreMath.RoundToInt(rod.costeReparacion * ratio);
+            return CoreMath.Max(1, cost);
         }
 
         public bool RepairEquippedRod(PlayerState player, out int paidCost)
@@ -189,7 +187,7 @@ namespace NightCast.Core
 
         public int GetReputationLevel(PlayerState player)
         {
-            return Mathf.Clamp(1 + (player.reputacionXP / 150), 1, 10);
+            return CoreMath.Clamp(1 + (player.reputacionXP / 150), 1, 10);
         }
 
         public string GetReputationTitle(PlayerState player)

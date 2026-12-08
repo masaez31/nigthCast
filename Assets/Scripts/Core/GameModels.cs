@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 namespace NightCast.Core
 {
@@ -178,6 +177,28 @@ namespace NightCast.Core
         public List<string> caughtSummary = new List<string>();
     }
 
+    public readonly struct EquippedLoadout
+    {
+        public readonly RodData Rod;
+        public readonly ReelData Reel;
+        public readonly LineData Line;
+        public readonly BaitData Bait;
+        public readonly float EffectivePower;
+        public readonly float TotalElasticity;
+        public readonly float DurabilityRatio;
+
+        public EquippedLoadout(RodData rod, ReelData reel, LineData line, BaitData bait)
+        {
+            Rod = rod;
+            Reel = reel;
+            Line = line;
+            Bait = bait;
+            EffectivePower = CoreMath.Max(1f, rod.accionPotencia * reel.frenoMaximoMult * line.resistenciaMult);
+            TotalElasticity = rod.elasticidad + line.elasticidadBonus + reel.suavidad;
+            DurabilityRatio = CoreMath.Clamp01(rod.durabilidadActual / CoreMath.Max(1f, rod.durabilidadMax));
+        }
+    }
+
     [Serializable]
     public class PlayerState
     {
@@ -207,6 +228,53 @@ namespace NightCast.Core
         public bool freeModeUnlocked = false;
         public bool demoUnlockAll = false;
         public bool audioMuted = false;
+
+        // Indices O(1) en memoria (no serializados; se sincronizan automaticamente tras JsonUtility.FromJson)
+        [NonSerialized] private Dictionary<string, RodDurabilityEntry> _rodDurabilityIndex;
+        [NonSerialized] private Dictionary<string, BaitStockEntry> _baitStockIndex;
+        [NonSerialized] private Dictionary<string, CatchRecord> _catchRecordIndex;
+
+        public void RebuildIndices()
+        {
+            _rodDurabilityIndex = new Dictionary<string, RodDurabilityEntry>(rodDurabilities.Count);
+            for (int i = 0; i < rodDurabilities.Count; i++)
+            {
+                var e = rodDurabilities[i];
+                if (e != null && !string.IsNullOrEmpty(e.rodId)) _rodDurabilityIndex[e.rodId] = e;
+            }
+
+            _baitStockIndex = new Dictionary<string, BaitStockEntry>(baitStocks.Count);
+            for (int i = 0; i < baitStocks.Count; i++)
+            {
+                var e = baitStocks[i];
+                if (e != null && !string.IsNullOrEmpty(e.baitId)) _baitStockIndex[e.baitId] = e;
+            }
+
+            _catchRecordIndex = new Dictionary<string, CatchRecord>(catchRecords.Count);
+            for (int i = 0; i < catchRecords.Count; i++)
+            {
+                var e = catchRecords[i];
+                if (e != null && !string.IsNullOrEmpty(e.speciesId)) _catchRecordIndex[e.speciesId] = e;
+            }
+        }
+
+        private void EnsureIndices()
+        {
+            if (_rodDurabilityIndex == null || _rodDurabilityIndex.Count != rodDurabilities.Count)
+            {
+                RebuildIndices();
+                return;
+            }
+            if (_baitStockIndex == null || _baitStockIndex.Count != baitStocks.Count)
+            {
+                RebuildIndices();
+                return;
+            }
+            if (_catchRecordIndex == null || _catchRecordIndex.Count != catchRecords.Count)
+            {
+                RebuildIndices();
+            }
+        }
 
         public static PlayerState CreateDefault()
         {
@@ -238,9 +306,10 @@ namespace NightCast.Core
 
         public float GetRodDurability(string rodId)
         {
-            for (int i = 0; i < rodDurabilities.Count; i++)
+            EnsureIndices();
+            if (!string.IsNullOrEmpty(rodId) && _rodDurabilityIndex.TryGetValue(rodId, out RodDurabilityEntry entry))
             {
-                if (rodDurabilities[i].rodId == rodId) return rodDurabilities[i].durability;
+                return entry.durability;
             }
             RodData rod = GameCatalog.GetRod(rodId);
             return rod.durabilidadMax > 0f ? rod.durabilidadMax : 100f;
@@ -248,41 +317,42 @@ namespace NightCast.Core
 
         public void SetRodDurability(string rodId, float value)
         {
+            EnsureIndices();
             RodData rod = GameCatalog.GetRod(rodId);
             float maxD = rod.durabilidadMax > 0f ? rod.durabilidadMax : 100f;
-            float clamped = Mathf.Clamp(value, 0f, maxD);
-            for (int i = 0; i < rodDurabilities.Count; i++)
+            float clamped = CoreMath.Clamp(value, 0f, maxD);
+            if (_rodDurabilityIndex.TryGetValue(rodId, out RodDurabilityEntry existing))
             {
-                if (rodDurabilities[i].rodId == rodId)
-                {
-                    rodDurabilities[i].durability = clamped;
-                    return;
-                }
+                existing.durability = clamped;
+                return;
             }
-            rodDurabilities.Add(new RodDurabilityEntry { rodId = rodId, durability = clamped });
+            var created = new RodDurabilityEntry { rodId = rodId, durability = clamped };
+            rodDurabilities.Add(created);
+            _rodDurabilityIndex[rodId] = created;
         }
 
         public int GetBaitStock(string baitId)
         {
-            for (int i = 0; i < baitStocks.Count; i++)
+            EnsureIndices();
+            if (!string.IsNullOrEmpty(baitId) && _baitStockIndex.TryGetValue(baitId, out BaitStockEntry entry))
             {
-                if (baitStocks[i].baitId == baitId) return baitStocks[i].count;
+                return entry.count;
             }
             return 0;
         }
 
         public void SetBaitStock(string baitId, int count)
         {
-            int clamped = Mathf.Max(0, count);
-            for (int i = 0; i < baitStocks.Count; i++)
+            EnsureIndices();
+            int clamped = CoreMath.Max(0, count);
+            if (_baitStockIndex.TryGetValue(baitId, out BaitStockEntry existing))
             {
-                if (baitStocks[i].baitId == baitId)
-                {
-                    baitStocks[i].count = clamped;
-                    return;
-                }
+                existing.count = clamped;
+                return;
             }
-            baitStocks.Add(new BaitStockEntry { baitId = baitId, count = clamped });
+            var created = new BaitStockEntry { baitId = baitId, count = clamped };
+            baitStocks.Add(created);
+            _baitStockIndex[baitId] = created;
         }
 
         public void AddBaitStock(string baitId, int delta)
@@ -292,12 +362,14 @@ namespace NightCast.Core
 
         public CatchRecord GetOrCreateRecord(string speciesId)
         {
-            for (int i = 0; i < catchRecords.Count; i++)
+            EnsureIndices();
+            if (_catchRecordIndex.TryGetValue(speciesId, out CatchRecord existing))
             {
-                if (catchRecords[i].speciesId == speciesId) return catchRecords[i];
+                return existing;
             }
             var rec = new CatchRecord { speciesId = speciesId, count = 0, maxWeight = 0f, discovered = false };
             catchRecords.Add(rec);
+            _catchRecordIndex[speciesId] = rec;
             return rec;
         }
 
@@ -318,6 +390,15 @@ namespace NightCast.Core
         public ReelData GetEquippedReel() => GameCatalog.GetReel(equippedReelId);
         public LineData GetEquippedLine() => GameCatalog.GetLine(equippedLineId);
         public BaitData GetEquippedBait() => GameCatalog.GetBait(equippedBaitId);
+
+        public EquippedLoadout GetEquippedLoadout()
+        {
+            return new EquippedLoadout(
+                GetEquippedRodWithDurability(),
+                GetEquippedReel(),
+                GetEquippedLine(),
+                GetEquippedBait());
+        }
     }
 
     public static class GameCatalog
@@ -684,53 +765,104 @@ namespace NightCast.Core
             }
         };
 
+        private static readonly Dictionary<string, RodData> _rodById;
+        private static readonly Dictionary<string, ReelData> _reelById;
+        private static readonly Dictionary<string, LineData> _lineById;
+        private static readonly Dictionary<string, BaitData> _baitById;
+        private static readonly Dictionary<string, FishSpecies> _speciesById;
+        private static readonly Dictionary<FishingLocation, FishSpecies> _bossByLocation;
+        private static readonly Dictionary<FishingLocation, FishSpecies[]> _commonByLocation;
+
+        static GameCatalog()
+        {
+            _rodById = new Dictionary<string, RodData>(Rods.Length);
+            for (int i = 0; i < Rods.Length; i++) _rodById[Rods[i].id] = Rods[i];
+
+            _reelById = new Dictionary<string, ReelData>(Reels.Length);
+            for (int i = 0; i < Reels.Length; i++) _reelById[Reels[i].id] = Reels[i];
+
+            _lineById = new Dictionary<string, LineData>(Lines.Length);
+            for (int i = 0; i < Lines.Length; i++) _lineById[Lines[i].id] = Lines[i];
+
+            _baitById = new Dictionary<string, BaitData>(Baits.Length);
+            for (int i = 0; i < Baits.Length; i++) _baitById[Baits[i].id] = Baits[i];
+
+            _speciesById = new Dictionary<string, FishSpecies>(Species.Length);
+            _bossByLocation = new Dictionary<FishingLocation, FishSpecies>(4);
+            var tempCommon = new Dictionary<FishingLocation, List<FishSpecies>>(4);
+
+            for (int i = 0; i < Species.Length; i++)
+            {
+                var sp = Species[i];
+                _speciesById[sp.id] = sp;
+                if (sp.esJefe)
+                {
+                    _bossByLocation[sp.location] = sp;
+                }
+                else
+                {
+                    if (!tempCommon.TryGetValue(sp.location, out var list))
+                    {
+                        list = new List<FishSpecies>(4);
+                        tempCommon[sp.location] = list;
+                    }
+                    list.Add(sp);
+                }
+            }
+
+            _commonByLocation = new Dictionary<FishingLocation, FishSpecies[]>(tempCommon.Count);
+            foreach (var kv in tempCommon)
+            {
+                _commonByLocation[kv.Key] = kv.Value.ToArray();
+            }
+        }
+
         public static RodData GetRod(string id)
         {
-            for (int i = 0; i < Rods.Length; i++) if (Rods[i].id == id) return Rods[i];
+            if (!string.IsNullOrEmpty(id) && _rodById.TryGetValue(id, out RodData r)) return r;
             return Rods[0];
         }
 
         public static ReelData GetReel(string id)
         {
-            for (int i = 0; i < Reels.Length; i++) if (Reels[i].id == id) return Reels[i];
+            if (!string.IsNullOrEmpty(id) && _reelById.TryGetValue(id, out ReelData r)) return r;
             return Reels[0];
         }
 
         public static LineData GetLine(string id)
         {
-            for (int i = 0; i < Lines.Length; i++) if (Lines[i].id == id) return Lines[i];
+            if (!string.IsNullOrEmpty(id) && _lineById.TryGetValue(id, out LineData l)) return l;
             return Lines[0];
         }
 
         public static BaitData GetBait(string id)
         {
-            for (int i = 0; i < Baits.Length; i++) if (Baits[i].id == id) return Baits[i];
+            if (!string.IsNullOrEmpty(id) && _baitById.TryGetValue(id, out BaitData b)) return b;
             return Baits[0];
         }
 
         public static FishSpecies GetSpecies(string id)
         {
-            for (int i = 0; i < Species.Length; i++) if (Species[i].id == id) return Species[i];
+            if (!string.IsNullOrEmpty(id) && _speciesById.TryGetValue(id, out FishSpecies s)) return s;
             return Species[0];
         }
 
         public static FishSpecies GetBossForLocation(FishingLocation loc)
         {
-            for (int i = 0; i < Species.Length; i++)
-            {
-                if (Species[i].location == loc && Species[i].esJefe) return Species[i];
-            }
+            if (_bossByLocation.TryGetValue(loc, out FishSpecies boss)) return boss;
             return Species[3];
+        }
+
+        public static FishSpecies[] GetCommonSpeciesArrayForLocation(FishingLocation loc)
+        {
+            if (_commonByLocation.TryGetValue(loc, out FishSpecies[] arr)) return arr;
+            return Array.Empty<FishSpecies>();
         }
 
         public static List<FishSpecies> GetCommonSpeciesForLocation(FishingLocation loc)
         {
-            var list = new List<FishSpecies>();
-            for (int i = 0; i < Species.Length; i++)
-            {
-                if (Species[i].location == loc && !Species[i].esJefe) list.Add(Species[i]);
-            }
-            return list;
+            var arr = GetCommonSpeciesArrayForLocation(loc);
+            return new List<FishSpecies>(arr);
         }
 
         public static FishingModality GetModalityForLocation(FishingLocation loc)

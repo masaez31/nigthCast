@@ -5,6 +5,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using NightCast.Core;
 using NightCast.Juice;
+using NightCast.Runtime.Fishing;
 
 namespace NightCast.Runtime
 {
@@ -14,12 +15,14 @@ namespace NightCast.Runtime
     /// de pantallas del GDD: Splash -> Titulo -> Prologo -> Puerto Base <-> (Garaje, Lonja,
     /// Cuaderno de Capturas, Mapa de la Costa) -> Pantalla de Pesca (Niveles 1-4) -> Resumen del Amanecer.
     /// </summary>
-    public partial class GameBootstrapper : MonoBehaviour
+    public partial class GameBootstrapper : MonoBehaviour, IFishingSessionCallbacks
     {
         // Core Services & State
         private PlayerState _playerState;
         private EconomyService _economyService;
         private FishingPhysics _fishingPhysics;
+        private FishingInputReader _fishingInput;
+        private FishingSessionController _fishingSession;
 
         // Juice Managers
         private FeedbackManager _feedbackManager;
@@ -123,6 +126,8 @@ namespace NightCast.Runtime
             _playerState = SaveService.LoadOrDefault();
             _economyService = new EconomyService();
             _fishingPhysics = new FishingPhysics();
+            _fishingInput = new FishingInputReader();
+            _fishingSession = new FishingSessionController(_economyService, _fishingPhysics, this);
 
             _feedbackManager = gameObject.AddComponent<FeedbackManager>();
             _audioManager = gameObject.AddComponent<AudioManager>();
@@ -526,7 +531,7 @@ namespace NightCast.Runtime
 
         private void ShowTitleScreen()
         {
-            CancelInvoke();
+            _fishingSession?.AbortSession();
             _audioManager.TargetTension = 0f;
             _audioManager.IsFishRunning = false;
             _audioManager.StopVoice();
@@ -609,7 +614,7 @@ namespace NightCast.Runtime
 
         private void ShowPortScreen()
         {
-            CancelInvoke();
+            _fishingSession?.AbortSession();
             _audioManager.TargetTension = 0f;
             _audioManager.IsFishRunning = false;
             _audioManager.PlayMusic("music_lofi_night", 0.26f);
@@ -708,7 +713,7 @@ namespace NightCast.Runtime
 
         private void ShowDawnSummary(NightSessionStats stats)
         {
-            CancelInvoke();
+            _fishingSession?.AbortSession();
             _audioManager.TargetTension = 0f;
             _audioManager.IsFishRunning = false;
             _audioManager.PlayMusic("music_lofi_night", 0.28f);
