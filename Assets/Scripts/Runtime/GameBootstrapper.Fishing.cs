@@ -272,10 +272,10 @@ namespace NightCast.Runtime
             _combatHudGroup.gameObject.SetActive(false);
 
             // --- CAST POWER BAR ---
-            _castGaugeRoot = UIHelper.CreateHudBg("CastGauge", hudRoot, 0.5f, 0.5f, new Vector2(0, -230), new Vector2(520, 74),
+            _castGaugeRoot = UIHelper.CreateHudBg("CastGauge", hudRoot, 0.5f, 0.5f, new Vector2(0, -230), new Vector2(640, 76),
                 new Color(0.02f, 0.06f, 0.14f, 0.88f), new Color(0.45f, 0.92f, 1f));
-            _castGaugeText = UIHelper.CreateText("CastTxt", _castGaugeRoot, "POTENCIA DE LANCE: 0%", _font, 20, new Vector2(0, 18), new Vector2(480, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
-            _castGaugeSlider = UIHelper.CreateSlider("CastSlider", _castGaugeRoot, new Vector2(0, -14), new Vector2(480, 24), new Color(0.35f, 0.92f, 1f));
+            _castGaugeText = UIHelper.CreateText("CastTxt", _castGaugeRoot, "POTENCIA DE LANCE: 0%", _font, 19, new Vector2(0, 18), new Vector2(610, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _castGaugeSlider = UIHelper.CreateSlider("CastSlider", _castGaugeRoot, new Vector2(0, -14), new Vector2(580, 24), new Color(0.35f, 0.92f, 1f));
             _castGaugeSlider.minValue = 0f; _castGaugeSlider.maxValue = 100f;
             _castGaugeRoot.gameObject.SetActive(false);
 
@@ -299,11 +299,24 @@ namespace NightCast.Runtime
             _hookWarningText = UIHelper.CreateText("HookWarn", _hookWindowRoot, "¡PICADA!\nPULSA [ESPACIO] PARA CLAVAR", _font, 44, new Vector2(0, 44), new Vector2(680, 114), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _hookWarningText.color = new Color(1f, 0.92f, 0.35f);
             UIHelper.AddOutline(_hookWarningText, Color.black, 3f);
-            _hookWindowTimerBar = UIHelper.CreateSlider("HookTimer", _hookWindowRoot, new Vector2(0, -34), new Vector2(600, 24), new Color(0.95f, 0.52f, 0.20f));
+            _hookWindowTimerBar = UIHelper.CreateSlider("HookTimer", _hookWindowRoot, new Vector2(0, -34), new Vector2(600, 24), new Color(0.95f, 0.65f, 0.22f));
             _hookWindowTimerBar.minValue = 0f; _hookWindowTimerBar.maxValue = 1f;
-            UIHelper.CreateImagePanel("HookPerfectZone", _hookWindowTimerBar.transform, new Color(1f, 0.92f, 0.25f, 0.50f),
+            // Bandas visuales de calidad de clavado: Rojo (malo) | Verde (bien) | Dorado (perfecto)
+            UIHelper.CreateImagePanel("HookPoorLeft", _hookWindowTimerBar.transform, new Color(0.95f, 0.20f, 0.20f, 0.45f),
+                0f, 0f, FishingBalanceConfig.HookGoodMinProgress, 1f, false);
+            UIHelper.CreateImagePanel("HookGoodLeft", _hookWindowTimerBar.transform, new Color(0.25f, 0.85f, 0.65f, 0.32f),
+                FishingBalanceConfig.HookGoodMinProgress, 0f, FishingBalanceConfig.HookPerfectMinProgress, 1f, false);
+            UIHelper.CreateImagePanel("HookPerfectZone", _hookWindowTimerBar.transform, new Color(1f, 0.92f, 0.22f, 0.58f),
                 FishingBalanceConfig.HookPerfectMinProgress, 0f, FishingBalanceConfig.HookPerfectMaxProgress, 1f, false);
-            Text hookPerfectHint = UIHelper.CreateText("HookPerfHint", _hookWindowRoot, "★ ZONA DORADA = CLAVADO PERFECTO ★", _font, 15, new Vector2(0, -56), new Vector2(560, 22), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            UIHelper.CreateImagePanel("HookGoodRight", _hookWindowTimerBar.transform, new Color(0.25f, 0.85f, 0.65f, 0.32f),
+                FishingBalanceConfig.HookPerfectMaxProgress, 0f, FishingBalanceConfig.HookGoodMaxProgress, 1f, false);
+            UIHelper.CreateImagePanel("HookPoorRight", _hookWindowTimerBar.transform, new Color(0.95f, 0.20f, 0.20f, 0.45f),
+                FishingBalanceConfig.HookGoodMaxProgress, 0f, 1f, 1f, false);
+            UIHelper.CreateImagePanel("HookPerfectEdgeL", _hookWindowTimerBar.transform, new Color(1f, 1f, 1f, 0.90f),
+                FishingBalanceConfig.HookPerfectMinProgress - 0.003f, 0f, FishingBalanceConfig.HookPerfectMinProgress + 0.003f, 1f, false);
+            UIHelper.CreateImagePanel("HookPerfectEdgeR", _hookWindowTimerBar.transform, new Color(1f, 1f, 1f, 0.90f),
+                FishingBalanceConfig.HookPerfectMaxProgress - 0.003f, 0f, FishingBalanceConfig.HookPerfectMaxProgress + 0.003f, 1f, false);
+            Text hookPerfectHint = UIHelper.CreateText("HookPerfHint", _hookWindowRoot, "★ DORADO = PERFECTO (+15% €)  •  ROJO = MAL ENGANCHADO ★", _font, 15, new Vector2(0, -56), new Vector2(640, 22), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             hookPerfectHint.color = new Color(1f, 0.92f, 0.45f);
             Button mobileHookBtn = UIHelper.CreateButton("HookTouchBtn", _hookWindowRoot, "CLAVAR AHORA [ESPACIO]", _font, new Vector2(0, -88), new Vector2(360, 40), new Vector2(0.5f, 0.5f), 19);
             mobileHookBtn.onClick.AddListener(TryPerformHook);
@@ -933,7 +946,13 @@ namespace NightCast.Runtime
                 if (castPct != _hudLastCastPct)
                 {
                     _hudLastCastPct = castPct;
-                    _castGaugeText.text = $"CARGANDO LANCE... {castPct}%";
+                    int estDist = Mathf.RoundToInt(Mathf.Clamp(_fishingSession.CastHoldTime, FishingBalanceConfig.CastMinDistance, FishingBalanceConfig.CastMaxDistance));
+                    if (estDist >= 75)
+                        _castGaugeText.text = $"★ LANCE PROFUNDO ({estDist}m) — ¡Grandes piezas y Reyes!";
+                    else if (estDist >= 42)
+                        _castGaugeText.text = $"LANCE MEDIO ({estDist}m) — Zona intermedia";
+                    else
+                        _castGaugeText.text = $"LANCE CORTO ({estDist}m) — Orilla (piezas pequeñas)";
                 }
             }
 
@@ -1059,7 +1078,10 @@ namespace NightCast.Runtime
                 if (fish.Species.id != _hudLastFishId)
                 {
                     _hudLastFishId = fish.Species.id;
-                    _fishNameHudText.text = (fish.Species.esJefe ? "★ " : "") + fish.Species.nombre.ToUpperInvariant();
+                    string hookTag = fish.HookResult == HookQuality.Poor
+                        ? " [⚠ MAL ENGANCHADO]"
+                        : (fish.HookResult == HookQuality.Perfect ? " [★ PERFECTO]" : "");
+                    _fishNameHudText.text = (fish.Species.esJefe ? "★ " : "") + fish.Species.nombre.ToUpperInvariant() + hookTag;
                 }
 
                 int fishStateInt = (int)fish.CurrentState;

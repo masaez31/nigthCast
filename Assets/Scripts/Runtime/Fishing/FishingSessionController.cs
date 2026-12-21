@@ -91,6 +91,7 @@ namespace NightCast.Runtime.Fishing
         private bool _bossMusicPlaying;
         private bool _loadoutDirty = true;
         private bool _isDryCast;
+        private float _lastCastNorm = 0.5f;
         private float _slipWarningCooldown;
         private LureWorkState _lureState = LureWorkState.CreateInitial();
 
@@ -350,20 +351,31 @@ namespace NightCast.Runtime.Fishing
             if (_currentFish.TryHook(out HookQuality quality))
             {
                 State = FishingSessionState.Fighting;
-                FishDistance = CastDistance;
+                if (quality == HookQuality.Perfect)
+                {
+                    FishDistance = CoreMath.Max(6f, CastDistance * (1f - FishingBalanceConfig.PerfectHookDistanceBonus));
+                }
+                else if (quality == HookQuality.Poor)
+                {
+                    FishDistance = CastDistance * (1f + FishingBalanceConfig.PoorHookDistancePenalty);
+                }
+                else
+                {
+                    FishDistance = CastDistance;
+                }
                 RodJerkAnim = FishingBalanceConfig.HookJerkAnimationStrength;
                 IsInRockZone = false;
                 _callbacks.OnStarliteStateChanged(false);
                 _callbacks.OnFightStarted(_currentFish.Species, _modality.UsesKayak);
 
                 string qText = quality == HookQuality.Perfect
-                    ? "¡CLAVADO PERFECTO!"
-                    : (quality == HookQuality.Good ? "¡BIEN CLAVADO!" : "¡MAL ENGANCHADO — CUIDADO!");
+                    ? "¡CLAVADO PERFECTO! (+15% € / -22% energía)"
+                    : (quality == HookQuality.Good ? "¡BIEN CLAVADO!" : "¡MAL ENGANCHADO — RIESGO DE ESCAPE!");
                 Color qCol = quality == HookQuality.Perfect
                     ? new Color(1f, 0.90f, 0.25f)
-                    : (quality == HookQuality.Good ? Color.cyan : new Color(1f, 0.50f, 0.35f));
+                    : (quality == HookQuality.Good ? Color.cyan : new Color(1f, 0.42f, 0.28f));
 
-                _callbacks.OnFloatingText(qText, qCol, new Vector2(0, 130), 46, 2.3f);
+                _callbacks.OnFloatingText(qText, qCol, new Vector2(0, 130), quality == HookQuality.Perfect ? 40 : 44, 2.4f);
                 _callbacks.OnSplashBurst(GetCastWaterTarget(), 14, null);
 
                 if (_currentFish.Species.esJefe)
@@ -378,15 +390,24 @@ namespace NightCast.Runtime.Fishing
                 }
                 else
                 {
-                    _callbacks.OnPlaySfx("sfx_hook_perfect", 0.80f, quality == HookQuality.Perfect ? 1.05f : 0.90f);
+                    _callbacks.OnPlaySfx("sfx_hook_perfect", 0.80f, quality == HookQuality.Perfect ? 1.08f : (quality == HookQuality.Poor ? 0.78f : 0.94f));
                 }
 
-                _callbacks.OnFishingLog($"¡En combate: {_currentFish.Species.nombre}! Recoge (Clic Izq) y regula el freno (Rueda / W-S).");
+                _callbacks.OnFishingLog(quality == HookQuality.Poor
+                    ? $"⚠ ¡Mal clavado (fuera de zona)! {_currentFish.Species.nombre} puede soltarse: mantén tensión constante."
+                    : $"¡En combate: {_currentFish.Species.nombre}! Recoge (Clic Izq) y regula el freno (Rueda / W-S / - +).");
             }
             else
             {
+                bool wasHookingWindow = (State == FishingSessionState.HookingWindow);
                 _callbacks.OnFightUiHidden();
-                _callbacks.OnFishingLog("¡Tiraste demasiado pronto y espantaste al pez!");
+                _callbacks.OnPlaySfx("sfx_line_snap", 0.55f, 1.15f);
+                _callbacks.OnFloatingText(
+                    wasHookingWindow ? "¡CLAVADO FALLIDO!" : "¡MUY PRONTO!",
+                    new Color(1f, 0.45f, 0.30f), new Vector2(0, 110), 42, 1.8f);
+                _callbacks.OnFishingLog(wasHookingWindow
+                    ? "¡Clavaste fuera de la franja óptima y el pez escupió el anzuelo!"
+                    : "¡Tiraste demasiado pronto y espantaste al pez!");
                 _economyService.HandleEscapeOrBreak(_playerState);
                 State = FishingSessionState.Resolution;
                 _callbacks.OnStarliteStateChanged(false);
@@ -626,13 +647,18 @@ namespace NightCast.Runtime.Fishing
             float hookBonus = _economyService.GetHookReflexBonus(_playerState);
             _cachedLoadout = _playerState.GetEquippedLoadout();
             float castDistNorm = CoreMath.InverseLerp(FishingBalanceConfig.CastMinDistance, FishingBalanceConfig.CastMaxDistance, CastDistance);
+            _lastCastNorm = castDistNorm;
 
-            // Posibilidad real de lance sin picada (0% en Frenesi o sobre marca de sonda en Kayak)
+            // Probabilidad de lance sin picada escalada por distancia (orilla 42% -> profundo 6%; 0% en Frenesi/Sonda)
+            float dryChance = CoreMath.Lerp(
+                FishingBalanceConfig.DryCastChanceMinDistance,
+                FishingBalanceConfig.DryCastChanceMaxDistance,
+                castDistNorm);
             _isDryCast = !_modality.UsesWorkingLurePhase &&
                          !IsFrenzyActive &&
                          !sonarHit &&
                          !forcedBoss &&
-                         _rng.NextFloat() < FishingBalanceConfig.DryCastChance;
+                         _rng.NextFloat() < dryChance;
 
             if (_isDryCast)
             {
@@ -640,7 +666,7 @@ namespace NightCast.Runtime.Fishing
                 State = FishingSessionState.WaitingBite;
                 float dryWait = _rng.Range(FishingBalanceConfig.WaitBiteMin, FishingBalanceConfig.WaitBiteMax);
                 dryWait *= CoreMath.Clamp(1.0f - _cachedLoadout.Line.bonusPicada, 0.65f, 1.0f);
-                dryWait *= (1.15f - castDistNorm * FishingBalanceConfig.CastDistanceBiteBonus);
+                dryWait *= CoreMath.Lerp(FishingBalanceConfig.CastShortWaitMult, FishingBalanceConfig.CastLongWaitMult, castDistNorm);
                 _dryCastTimer.Start(CoreMath.Max(3.5f, dryWait));
                 _callbacks.OnStarliteStateChanged(true);
                 _callbacks.OnFishingLog($"Esperando picada a {CoreMath.RoundToInt(CastDistance)}m... Vigila el starlite.");
@@ -690,7 +716,25 @@ namespace NightCast.Runtime.Fishing
             }
 
             float dist = CastDistance;
+            float lureCastScale = CoreMath.Lerp(
+                FishingBalanceConfig.WorkingLureShortCastMult,
+                FishingBalanceConfig.WorkingLureLongCastMult,
+                _lastCastNorm);
+            float prevAttraction = _lureState.Attraction;
             LureTickOutcome outcome = _modality.TickWorkingLure(ref _lureState, ref dist, IsFrenzyActive, input.PrimaryHeld, dt);
+            if (_lureState.Attraction > prevAttraction)
+            {
+                float gained = (_lureState.Attraction - prevAttraction) * lureCastScale;
+                _lureState.Attraction = CoreMath.Clamp01(prevAttraction + gained);
+                if (outcome == LureTickOutcome.TriggerBite && _lureState.Attraction < 1.0f)
+                {
+                    outcome = LureTickOutcome.Continue;
+                }
+                else if (outcome == LureTickOutcome.Continue && _lureState.Attraction >= 1.0f)
+                {
+                    outcome = LureTickOutcome.TriggerBite;
+                }
+            }
             CastDistance = dist;
 
             switch (outcome)
@@ -1046,8 +1090,21 @@ namespace NightCast.Runtime.Fishing
 
         private void CompleteCapture()
         {
-            float weight = _rng.Range(_currentFish.Species.pesoMin, _currentFish.Species.pesoMax) * _currentFish.WeightMultiplier;
-            var res = _economyService.SellCapture(_playerState, _currentFish.Species, weight, _currentNightStats);
+            float u = _rng.NextFloat();
+            float weightNorm = CoreMath.Lerp(
+                u * FishingBalanceConfig.ShortCastWeightCapRatio,
+                FishingBalanceConfig.DeepCastWeightFloorRatio + u * (1f - FishingBalanceConfig.DeepCastWeightFloorRatio),
+                _lastCastNorm);
+            float weight = CoreMath.Lerp(_currentFish.Species.pesoMin, _currentFish.Species.pesoMax, weightNorm) * _currentFish.WeightMultiplier;
+            if (_lastCastNorm >= FishingBalanceConfig.DeepCastTrophyThreshold)
+            {
+                weight *= FishingBalanceConfig.DeepCastTrophyBonus;
+            }
+
+            float hookMult = (_currentFish.HookResult == HookQuality.Perfect)
+                ? FishingBalanceConfig.PerfectHookMoneyMult
+                : 1.0f;
+            var res = _economyService.SellCapture(_playerState, _currentFish.Species, weight, _currentNightStats, hookMult);
 
             _callbacks.OnPlaySfx("sfx_catch_fanfare", 0.90f, _currentFish.Species.esJefe ? 0.92f : 1.05f);
             _callbacks.OnSplashBurst(_callbacks.GetFishVisualAnchorPosition(), 18, new Color(0.55f, 1f, 0.85f));

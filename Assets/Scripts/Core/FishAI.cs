@@ -111,12 +111,20 @@ namespace NightCast.Core
             _hookWindowBonus = hookWindowBonus;
             _weatherAggressionMult = (weather == WeatherType.Despejado) ? 1.0f : FishingBalanceConfig.WeatherAggressionBoost;
 
-            // Evento: Picada Monstruosa RNG (12% normal, 18% con frenesi)
+            // Evento: Picada Monstruosa RNG (requiere lance medio/largo; bonificado en profundidad)
+            float clampedCastNorm = CoreMath.Clamp01(castDistanceNorm);
             float monsterChance = isFrenzy
                 ? FishingBalanceConfig.MonsterChanceFrenzy
                 : FishingBalanceConfig.MonsterChanceNormal;
+            if (clampedCastNorm >= FishingBalanceConfig.DeepCastTrophyThreshold)
+            {
+                monsterChance *= FishingBalanceConfig.DeepCastMonsterMult;
+            }
 
-            if (allowMonsterRng && !species.esJefe && _rng.NextFloat() <= monsterChance)
+            if (allowMonsterRng &&
+                !species.esJefe &&
+                clampedCastNorm >= FishingBalanceConfig.MinCastNormForBossOrMonster &&
+                _rng.NextFloat() <= monsterChance)
             {
                 IsMonsterSpecimen = true;
                 if (_rng.NextFloat() <= FishingBalanceConfig.MonsterBossReplaceChance)
@@ -147,7 +155,7 @@ namespace NightCast.Core
             float baseWait = _rng.Range(FishingBalanceConfig.WaitBiteMin, FishingBalanceConfig.WaitBiteMax);
             if (isFrenzy) baseWait *= 0.55f;
             baseWait *= CoreMath.Clamp(1.0f - lineBiteBonus, 0.65f, 1.0f);
-            float distMult = 1.15f - CoreMath.Clamp01(castDistanceNorm) * FishingBalanceConfig.CastDistanceBiteBonus;
+            float distMult = CoreMath.Lerp(FishingBalanceConfig.CastShortWaitMult, FishingBalanceConfig.CastLongWaitMult, clampedCastNorm);
             baseWait *= distMult;
             _stateTimer.Start(CoreMath.Max(1.2f, baseWait));
             LateralDirection = _rng.NextFloat() < 0.5f ? -1f : 1f;
@@ -188,14 +196,25 @@ namespace NightCast.Core
                     progress <= FishingBalanceConfig.HookPerfectMaxProgress)
                 {
                     quality = HookQuality.Perfect;
+                    _stamina = CoreMath.Max(0f, _stamina - (_maxStamina * FishingBalanceConfig.PerfectHookStaminaDrainRatio));
                 }
-                else if (progress >= FishingBalanceConfig.HookGoodMinProgress)
+                else if (progress >= FishingBalanceConfig.HookGoodMinProgress &&
+                         progress <= FishingBalanceConfig.HookGoodMaxProgress)
                 {
                     quality = HookQuality.Good;
                 }
                 else
                 {
                     quality = HookQuality.Poor;
+                    // Clavar demasiado pronto (>94%) o demasiado tarde (<10%) puede hacer que escupa el anzuelo al instante
+                    bool extremeEdge = progress > FishingBalanceConfig.HookInstantMissHighProgress ||
+                                       progress < FishingBalanceConfig.HookInstantMissLowProgress;
+                    if (extremeEdge && _rng.NextFloat() < FishingBalanceConfig.HookInstantMissChance)
+                    {
+                        HookResult = HookQuality.Poor;
+                        Resolve(Resolution.Escaped);
+                        return false;
+                    }
                 }
 
                 HookResult = quality;

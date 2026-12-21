@@ -11,7 +11,7 @@ namespace NightCast.Core
 
     public class EconomyService
     {
-        public CaptureRewardResult SellCapture(PlayerState player, FishSpecies fish, float weight, NightSessionStats stats = null)
+        public CaptureRewardResult SellCapture(PlayerState player, FishSpecies fish, float weight, NightSessionStats stats = null, float hookMoneyMultiplier = 1.0f)
         {
             var result = new CaptureRewardResult();
 
@@ -20,7 +20,7 @@ namespace NightCast.Core
                 : FishingBalanceConfig.WeightDiminishingThreshold +
                   CoreMath.Pow(weight - FishingBalanceConfig.WeightDiminishingThreshold, FishingBalanceConfig.WeightDiminishingExponent);
 
-            float finalPrice = fish.precioBase * effectiveWeight * player.multiplicadorRacha;
+            float finalPrice = fish.precioBase * effectiveWeight * player.multiplicadorRacha * CoreMath.Max(0.5f, hookMoneyMultiplier);
             int earned = CoreMath.Max(5, CoreMath.RoundToInt(finalPrice));
             player.dinero += earned;
 

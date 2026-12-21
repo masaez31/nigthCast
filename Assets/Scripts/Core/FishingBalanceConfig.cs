@@ -90,9 +90,19 @@ namespace NightCast.Core
         public const float MismatchRodWearPerSec = 9.5f;
         public const float ExpensiveRodRepairThreshold = 80f;
 
-        // Lances sin picada y bonus por distancia
-        public const float DryCastChance = 0.16f;
-        public const float CastDistanceBiteBonus = 0.25f;
+        // Lances sin picada, distancia y tamano de pieza (evita exploit de lance corto)
+        public const float DryCastChanceMinDistance = 0.42f;
+        public const float DryCastChanceMaxDistance = 0.06f;
+        public const float CastShortWaitMult = 1.45f;
+        public const float CastLongWaitMult = 0.72f;
+        public const float MinCastNormForBossOrMonster = 0.32f;
+        public const float DeepCastMonsterMult = 1.35f;
+        public const float ShortCastWeightCapRatio = 0.40f;
+        public const float DeepCastWeightFloorRatio = 0.38f;
+        public const float DeepCastTrophyThreshold = 0.78f;
+        public const float DeepCastTrophyBonus = 1.15f;
+        public const float WorkingLureShortCastMult = 0.62f;
+        public const float WorkingLureLongCastMult = 1.18f;
 
         // Trabajo de senuelo (Eging / Spinning)
         public const float EgingJerkCooldown = 0.65f;
@@ -144,13 +154,21 @@ namespace NightCast.Core
         public const float NormalStaminaMult = 5.4f;
         public const float AmbushStaminaMult = 6.8f;
         public const float TiredStaminaRefillRatio = 0.28f;
-        public const float PoorHookEscapeCheckInterval = 1.5f;
-        public const float PoorHookEscapeChance = 0.35f;
+        public const float PoorHookEscapeCheckInterval = 1.30f;
+        public const float PoorHookEscapeChance = 0.42f;
         public const float SpinningBiteWindow = 0.92f;
         public const float DefaultBiteWindow = 1.18f;
         public const float HookPerfectMinProgress = 0.42f;
         public const float HookPerfectMaxProgress = 0.78f;
-        public const float HookGoodMinProgress = 0.18f;
+        public const float HookGoodMinProgress = 0.24f;
+        public const float HookGoodMaxProgress = 0.88f;
+        public const float HookInstantMissHighProgress = 0.94f;
+        public const float HookInstantMissLowProgress = 0.10f;
+        public const float HookInstantMissChance = 0.30f;
+        public const float PerfectHookStaminaDrainRatio = 0.22f;
+        public const float PerfectHookDistanceBonus = 0.15f;
+        public const float PerfectHookMoneyMult = 1.15f;
+        public const float PoorHookDistancePenalty = 0.18f;
         public const float NibblePrematureHookChance = 0.20f;
         public const float LateralFlipChance = 0.45f;
 

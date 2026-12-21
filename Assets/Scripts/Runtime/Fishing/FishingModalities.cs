@@ -304,7 +304,7 @@ namespace NightCast.Runtime.Fishing
             return new Vector2(Mathf.Lerp(-180f, -760f, castNorm), Mathf.Lerp(-210f, -90f, castNorm));
         }
 
-        public override Vector2 GetPlayerPosition() => new Vector2(475f, -210f);
+        public override Vector2 GetPlayerPosition() => new Vector2(745f, -106f);
     }
 
     public sealed class KayakModality : FishingModalityBase
