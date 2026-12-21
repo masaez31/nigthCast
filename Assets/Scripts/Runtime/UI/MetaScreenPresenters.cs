@@ -371,6 +371,7 @@ namespace NightCast.Runtime.UI
         private Text _statusText;
         private Text _repairInfoText;
         private Text _repairBtnText;
+        private Button _shopAidBtn;
         private PlayerState _player;
         private int _activeTab;
 
@@ -411,6 +412,11 @@ namespace NightCast.Runtime.UI
             repairBtn.onClick.AddListener(OnRepairClicked);
             UIHelper.StyleButton(repairBtn, new Color(0.34f, 0.18f, 0.06f), new Color(1f, 0.74f, 0.28f));
 
+            _shopAidBtn = UIHelper.CreateButton("SAidBtn", topCard, "AYUDA COFRADÍA\n(GRATIS)", _font, new Vector2(390, -18), new Vector2(235, 56), new Vector2(0.5f, 0.5f), 17);
+            _shopAidBtn.onClick.AddListener(OnEmergencyAidClicked);
+            UIHelper.StyleButton(_shopAidBtn, new Color(0.14f, 0.42f, 0.24f), new Color(0.45f, 1f, 0.65f));
+            _shopAidBtn.gameObject.SetActive(false);
+
             RectTransform mainCard = UIHelper.CreateHudBg("SMain", Root, 0.5f, 0.5f, new Vector2(0, -65), new Vector2(1740, 710),
                 new Color(0.03f, 0.06f, 0.13f, 0.94f), new Color(0.35f, 0.75f, 1f, 0.65f));
 
@@ -441,6 +447,18 @@ namespace NightCast.Runtime.UI
         {
             _statusText.text = "Compra cebos, señuelos, equipo técnico o licencias para abrir nuevas zonas.";
             Refresh(player);
+        }
+
+        private void OnEmergencyAidClicked()
+        {
+            if (_player == null) return;
+            if (_economyService.ApplyEmergencyAid(_player, out string msg))
+            {
+                EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_catch_fanfare", 0.65f, 1.05f));
+                _statusText.text = msg;
+                EventBus<SaveRequestedEvent>.Raise(new SaveRequestedEvent(false));
+                Refresh(_player);
+            }
         }
 
         private void OnRepairClicked()
@@ -483,6 +501,12 @@ namespace NightCast.Runtime.UI
             _moneyText.text = $"€{player.dinero}";
             _repairInfoText.text = $"Equipada: {rod.nombre} ({durPct}%)";
             _repairBtnText.text = repCost > 0 ? $"REPARAR CAÑA (€{repCost})" : "CAÑA AL 100%";
+
+            if (_shopAidBtn != null)
+            {
+                bool needsAid = _economyService.NeedsEmergencyAid(player, out _);
+                _shopAidBtn.gameObject.SetActive(needsAid);
+            }
 
             int used = 0;
             if (_activeTab == 0)

@@ -24,8 +24,12 @@ namespace NightCast.Juice
 
         // Campos sincronizados de forma atomica entre hilo principal y hilo de audio DSP
         private volatile int _tensionMilli;
+        private volatile int _sfxVolMilli = 10000;
         private volatile bool _isFishRunning;
         private volatile bool _isMuted;
+
+        private float _musicVolumeScale = 1.0f;
+        private float _sfxVolumeScale = 1.0f;
 
         public float TargetTension
         {
@@ -73,6 +77,7 @@ namespace NightCast.Juice
         private EventBinding<PlayVoiceEvent> _voiceBinding;
         private EventBinding<StopVoiceEvent> _stopVoiceBinding;
         private EventBinding<AudioMuteChangedEvent> _muteBinding;
+        private EventBinding<AudioVolumeChangedEvent> _volumeBinding;
         private EventBinding<TensionAudioEvent> _tensionBinding;
         private bool _eventsRegistered;
 
@@ -106,6 +111,7 @@ namespace NightCast.Juice
             _voiceBinding = new EventBinding<PlayVoiceEvent>(e => PlayVoice(e.ClipName));
             _stopVoiceBinding = new EventBinding<StopVoiceEvent>(StopVoice);
             _muteBinding = new EventBinding<AudioMuteChangedEvent>(e => SetMuted(e.IsMuted));
+            _volumeBinding = new EventBinding<AudioVolumeChangedEvent>(e => SetVolumes(e.MusicVolume, e.SfxVolume));
             _tensionBinding = new EventBinding<TensionAudioEvent>(e =>
             {
                 TargetTension = e.NormalizedTension;
@@ -144,6 +150,7 @@ namespace NightCast.Juice
             EventBus<PlayVoiceEvent>.Register(_voiceBinding);
             EventBus<StopVoiceEvent>.Register(_stopVoiceBinding);
             EventBus<AudioMuteChangedEvent>.Register(_muteBinding);
+            EventBus<AudioVolumeChangedEvent>.Register(_volumeBinding);
             EventBus<TensionAudioEvent>.Register(_tensionBinding);
             _eventsRegistered = true;
         }
@@ -157,6 +164,7 @@ namespace NightCast.Juice
             EventBus<PlayVoiceEvent>.Deregister(_voiceBinding);
             EventBus<StopVoiceEvent>.Deregister(_stopVoiceBinding);
             EventBus<AudioMuteChangedEvent>.Deregister(_muteBinding);
+            EventBus<AudioVolumeChangedEvent>.Deregister(_volumeBinding);
             EventBus<TensionAudioEvent>.Deregister(_tensionBinding);
             _eventsRegistered = false;
         }
@@ -209,6 +217,15 @@ namespace NightCast.Juice
             UpdateProceduralSourcePlayback();
         }
 
+        public void SetVolumes(float musicVolume, float sfxVolume)
+        {
+            _musicVolumeScale = Mathf.Clamp01(musicVolume);
+            _sfxVolumeScale = Mathf.Clamp01(sfxVolume);
+            _sfxVolMilli = Mathf.RoundToInt(_sfxVolumeScale * 10000f);
+            if (_voiceSource != null) _voiceSource.volume = 0.95f * _sfxVolumeScale;
+            UpdateProceduralSourcePlayback();
+        }
+
         public void PlayMusic(string clipName, float volume = 0.28f)
         {
             _musicBaseVolume = volume;
@@ -223,7 +240,7 @@ namespace NightCast.Juice
                 return;
             }
             _musicSource.clip = clip;
-            _musicSource.volume = volume;
+            _musicSource.volume = volume * _musicVolumeScale;
             _musicSource.Play();
         }
 
@@ -247,7 +264,7 @@ namespace NightCast.Juice
                 return;
             }
             _ambienceSource.clip = clip;
-            _ambienceSource.volume = volume;
+            _ambienceSource.volume = volume * _musicVolumeScale;
             _ambienceSource.Play();
         }
 
@@ -265,7 +282,7 @@ namespace NightCast.Juice
 
             AudioSource src = SelectAvailableSfxChannel();
             src.pitch = Mathf.Clamp(pitch, 0.7f, 1.4f);
-            src.volume = 0.72f * Mathf.Clamp01(volumeScale);
+            src.volume = 0.72f * Mathf.Clamp01(volumeScale) * _sfxVolumeScale;
             src.clip = clip;
             src.Play();
         }
@@ -297,7 +314,7 @@ namespace NightCast.Juice
 
             _activeVoiceClip = clip;
             _voiceSource.clip = clip;
-            _voiceSource.volume = 0.95f;
+            _voiceSource.volume = 0.95f * _sfxVolumeScale;
             _voiceSource.Play();
         }
 
@@ -331,8 +348,8 @@ namespace NightCast.Juice
             }
 
             // Ducking suave de musica y ambiente mientras Mateo o el narrador hablan
-            float targetMusic = voiceSpeaking ? _musicBaseVolume * 0.30f : _musicBaseVolume;
-            float targetAmb = voiceSpeaking ? _ambBaseVolume * 0.40f : _ambBaseVolume;
+            float targetMusic = (voiceSpeaking ? _musicBaseVolume * 0.30f : _musicBaseVolume) * _musicVolumeScale;
+            float targetAmb = (voiceSpeaking ? _ambBaseVolume * 0.40f : _ambBaseVolume) * _musicVolumeScale;
 
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             if (_musicSource != null)
@@ -353,7 +370,8 @@ namespace NightCast.Juice
             if (clampedTension < 0f) clampedTension = 0f;
             else if (clampedTension > 1f) clampedTension = 1f;
 
-            float volume = 0.04f + clampedTension * 0.16f;
+            float sfxScale = _sfxVolMilli * 0.0001f;
+            float volume = (0.04f + clampedTension * 0.16f) * sfxScale;
             if (volume <= 0.0001f) return;
 
             float frequency = 420f + (clampedTension * 1080f);

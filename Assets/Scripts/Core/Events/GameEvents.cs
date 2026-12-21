@@ -60,6 +60,18 @@ namespace NightCast.Core.Events
         }
     }
 
+    public readonly struct AudioVolumeChangedEvent : IGameEvent
+    {
+        public readonly float MusicVolume;
+        public readonly float SfxVolume;
+
+        public AudioVolumeChangedEvent(float musicVolume, float sfxVolume)
+        {
+            MusicVolume = musicVolume;
+            SfxVolume = sfxVolume;
+        }
+    }
+
     public readonly struct TensionAudioEvent : IGameEvent
     {
         public readonly float NormalizedTension;

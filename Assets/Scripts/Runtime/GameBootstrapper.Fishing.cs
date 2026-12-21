@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using NightCast.Core;
 using NightCast.Core.Config;
@@ -56,6 +57,7 @@ namespace NightCast.Runtime
         private RectTransform _combatHudGroup;
         private Text _fishNameHudText;
         private Text _fishBehaviorHudText;
+        private Slider _fishStaminaBar;
         private Slider _tensionBar;
         private Text _tensionPercentText;
         private Text _distanceText;
@@ -67,6 +69,11 @@ namespace NightCast.Runtime
         private Slider _kayakBalanceSlider;
         private Image _kayakBalanceFillImage;
         private Text _kayakBalanceText;
+        private RectTransform _kayakSteerGroup;
+
+        // Bottom Left HUD
+        private Button _cutLineBtn;
+        private Text _cutLineBtnText;
 
         // Cast / Lure Action Gauges
         private RectTransform _castGaugeRoot;
@@ -198,46 +205,67 @@ namespace NightCast.Runtime
             _multiplierText = UIHelper.CreateText("Multiplier", _streakBadge, "RACHA x1.0", _font, 23, Vector2.zero, new Vector2(280, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _multiplierText.color = new Color(1f, 0.85f, 0.35f);
 
+            Button fishPauseBtn = UIHelper.CreateButton("FishPauseBtn", hudRoot, "II Pausa [ESC]", _font, new Vector2(-172, -154), new Vector2(160, 40), new Vector2(1f, 1f), 17);
+            fishPauseBtn.onClick.AddListener(OpenFishingPause);
+            UIHelper.StyleButton(fishPauseBtn, new Color(0.08f, 0.16f, 0.28f, 0.88f), new Color(0.45f, 0.85f, 1f));
+
             Button fishMuteBtn = UIHelper.CreateButton("FishMuteBtn", hudRoot, "Sonido", _font, new Vector2(-32, -154), new Vector2(130, 40), new Vector2(1f, 1f), 17);
             _fishMuteBtnText = fishMuteBtn.GetComponentInChildren<Text>();
             fishMuteBtn.onClick.AddListener(ToggleAudioMute);
             UIHelper.StyleButton(fishMuteBtn, new Color(0.06f, 0.12f, 0.22f, 0.85f), new Color(0.35f, 0.72f, 0.95f));
 
             // --- CENTER-TOP COMBAT HUD ---
-            _combatHudGroup = UIHelper.CreateHudBg("CombatHud", hudRoot, 0.5f, 1f, new Vector2(0, -28), new Vector2(760, 185),
+            _combatHudGroup = UIHelper.CreateHudBg("CombatHud", hudRoot, 0.5f, 1f, new Vector2(0, -28), new Vector2(780, 206),
                 new Color(0.02f, 0.05f, 0.12f, 0.88f), new Color(0.40f, 0.85f, 1f, 0.85f));
 
-            _fishNameHudText = UIHelper.CreateText("FishNameHud", _combatHudGroup, "DORADA", _font, 26, new Vector2(-175, 66), new Vector2(380, 36), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
+            _fishNameHudText = UIHelper.CreateText("FishNameHud", _combatHudGroup, "DORADA", _font, 26, new Vector2(-180, 78), new Vector2(390, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
             _fishNameHudText.color = new Color(1f, 0.92f, 0.45f);
 
-            _fishBehaviorHudText = UIHelper.CreateText("FishBehavHud", _combatHudGroup, "EMBESTIDA", _font, 22, new Vector2(185, 66), new Vector2(360, 36), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
+            _fishBehaviorHudText = UIHelper.CreateText("FishBehavHud", _combatHudGroup, "EMBESTIDA", _font, 22, new Vector2(190, 78), new Vector2(360, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
             _fishBehaviorHudText.color = new Color(1f, 0.52f, 0.38f);
 
-            _distanceText = UIHelper.CreateText("Distance", _combatHudGroup, "Distancia: 35m", _font, 24, new Vector2(-210, 26), new Vector2(300, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
-            _brakeText = UIHelper.CreateText("Brake", _combatHudGroup, "Freno: 50% [Rueda / W-S]", _font, 22, new Vector2(165, 26), new Vector2(400, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
+            _fishStaminaBar = UIHelper.CreateSlider("FishStaminaBar", _combatHudGroup, new Vector2(0, 50), new Vector2(720, 12), new Color(0.38f, 0.86f, 1f));
+            _fishStaminaBar.minValue = 0f;
+            _fishStaminaBar.maxValue = 1f;
+
+            _distanceText = UIHelper.CreateText("Distance", _combatHudGroup, "Distancia: 35m", _font, 23, new Vector2(-240, 22), new Vector2(240, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
+            _brakeText = UIHelper.CreateText("Brake", _combatHudGroup, "Freno: 50% [Rueda / W-S]", _font, 20, new Vector2(80, 22), new Vector2(340, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
             _brakeText.color = new Color(0.68f, 0.94f, 1f);
 
-            _tensionBar = UIHelper.CreateSlider("TensionBar", _combatHudGroup, new Vector2(0, -22), new Vector2(700, 40));
+            Button brakeDownBtn = UIHelper.CreateButton("BrakeDownBtn", _combatHudGroup, "-", _font, new Vector2(288, 22), new Vector2(40, 30), new Vector2(0.5f, 0.5f), 22);
+            brakeDownBtn.onClick.AddListener(() => _fishingSession?.AdjustBrake(-1f));
+            UIHelper.StyleButton(brakeDownBtn, new Color(0.10f, 0.22f, 0.34f), new Color(0.45f, 0.88f, 1f));
+
+            Button brakeUpBtn = UIHelper.CreateButton("BrakeUpBtn", _combatHudGroup, "+", _font, new Vector2(338, 22), new Vector2(40, 30), new Vector2(0.5f, 0.5f), 22);
+            brakeUpBtn.onClick.AddListener(() => _fishingSession?.AdjustBrake(1f));
+            UIHelper.StyleButton(brakeUpBtn, new Color(0.10f, 0.22f, 0.34f), new Color(0.45f, 0.88f, 1f));
+
+            _tensionBar = UIHelper.CreateSlider("TensionBar", _combatHudGroup, new Vector2(0, -24), new Vector2(720, 40));
             _tensionBar.minValue = 0f;
             _tensionBar.maxValue = 1.5f;
-            _tensionPercentText = UIHelper.CreateText("TensionPct", _tensionBar.transform, "0%", _font, 22, Vector2.zero, new Vector2(220, 36), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+
+            // Marcadores visuales de umbrales fisicos (75% zona critica y 100% limite rotura)
+            UIHelper.CreateImagePanel("OptLimitMark", _tensionBar.transform, new Color(1f, 0.78f, 0.22f, 0.85f), 0.497f, 0f, 0.503f, 1f, false);
+            UIHelper.CreateImagePanel("BreakLimitMark", _tensionBar.transform, new Color(1f, 0.25f, 0.25f, 0.92f), 0.664f, 0f, 0.670f, 1f, false);
+
+            _tensionPercentText = UIHelper.CreateText("TensionPct", _tensionBar.transform, "0%", _font, 22, Vector2.zero, new Vector2(260, 36), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(_tensionPercentText, Color.black, 2f);
 
-            _egingTearMarker = UIHelper.CreateImagePanel("EgingTearMark", _tensionBar.transform, new Color(0.95f, 0.30f, 1f, 0.95f), 0.48f, 0f, 0.492f, 1f, false);
+            _egingTearMarker = UIHelper.CreateImagePanel("EgingTearMark", _tensionBar.transform, new Color(0.95f, 0.30f, 1f, 0.95f), 0.476f, 0f, 0.486f, 1f, false);
             _egingTearMarker.gameObject.SetActive(false);
 
-            _rockWarningBarRoot = UIHelper.CreateHudBg("RockWarnRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -68), new Vector2(700, 30), new Color(0.18f, 0.04f, 0.04f, 0.9f), new Color(1f, 0.35f, 0.30f));
-            _rockWarningBar = UIHelper.CreateSlider("RockWarnSlider", _rockWarningBarRoot, Vector2.zero, new Vector2(692, 22), new Color(1f, 0.30f, 0.25f));
+            _rockWarningBarRoot = UIHelper.CreateHudBg("RockWarnRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -76), new Vector2(720, 30), new Color(0.18f, 0.04f, 0.04f, 0.9f), new Color(1f, 0.35f, 0.30f));
+            _rockWarningBar = UIHelper.CreateSlider("RockWarnSlider", _rockWarningBarRoot, Vector2.zero, new Vector2(712, 22), new Color(1f, 0.30f, 0.25f));
             _rockWarningBar.minValue = 0f; _rockWarningBar.maxValue = 1f;
-            Text rwTxt = UIHelper.CreateText("RWTxt", _rockWarningBarRoot, "⚠ ROCE CON ROCAS SUMERGIDAS — ¡SUBE EL FRENO!", _font, 16, Vector2.zero, new Vector2(660, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            Text rwTxt = UIHelper.CreateText("RWTxt", _rockWarningBarRoot, "⚠ ROCE CON ROCAS SUMERGIDAS — ¡SUBE EL FRENO!", _font, 16, Vector2.zero, new Vector2(680, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(rwTxt, Color.black, 1.5f);
             _rockWarningBarRoot.gameObject.SetActive(false);
 
-            _kayakBalanceRoot = UIHelper.CreateHudBg("KayakBalRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -68), new Vector2(700, 32), new Color(0.05f, 0.14f, 0.18f, 0.92f), new Color(0.45f, 0.95f, 1f));
-            _kayakBalanceSlider = UIHelper.CreateSlider("KayakBalSlider", _kayakBalanceRoot, Vector2.zero, new Vector2(692, 22), new Color(0.35f, 0.95f, 0.72f));
+            _kayakBalanceRoot = UIHelper.CreateHudBg("KayakBalRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -76), new Vector2(720, 32), new Color(0.05f, 0.14f, 0.18f, 0.92f), new Color(0.45f, 0.95f, 1f));
+            _kayakBalanceSlider = UIHelper.CreateSlider("KayakBalSlider", _kayakBalanceRoot, Vector2.zero, new Vector2(712, 22), new Color(0.35f, 0.95f, 0.72f));
             _kayakBalanceSlider.minValue = 0f; _kayakBalanceSlider.maxValue = 1f;
             if (_kayakBalanceSlider.fillRect != null) _kayakBalanceSlider.fillRect.TryGetComponent(out _kayakBalanceFillImage);
-            _kayakBalanceText = UIHelper.CreateText("KBTxt", _kayakBalanceRoot, "ESTABILIDAD KAYAK [CONTRAPESA CON A / D]", _font, 16, Vector2.zero, new Vector2(660, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _kayakBalanceText = UIHelper.CreateText("KBTxt", _kayakBalanceRoot, "ESTABILIDAD KAYAK [CONTRAPESA CON A / D]", _font, 16, Vector2.zero, new Vector2(680, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(_kayakBalanceText, Color.black, 1.5f);
             _kayakBalanceRoot.gameObject.SetActive(false);
 
@@ -266,14 +294,18 @@ namespace NightCast.Runtime
             _lureGaugeRoot.gameObject.SetActive(false);
 
             // --- HOOKING WINDOW PROMPT ---
-            _hookWindowRoot = UIHelper.CreateHudBg("HookRoot", hudRoot, 0.5f, 0.5f, new Vector2(0, 120), new Vector2(720, 210),
-                new Color(0.24f, 0.04f, 0.06f, 0.86f), new Color(1f, 0.35f, 0.25f));
-            _hookWarningText = UIHelper.CreateText("HookWarn", _hookWindowRoot, "¡PICADA!\nPULSA [ESPACIO] PARA CLAVAR", _font, 46, new Vector2(0, 34), new Vector2(680, 120), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _hookWindowRoot = UIHelper.CreateHudBg("HookRoot", hudRoot, 0.5f, 0.5f, new Vector2(0, 120), new Vector2(720, 226),
+                new Color(0.24f, 0.04f, 0.06f, 0.88f), new Color(1f, 0.35f, 0.25f));
+            _hookWarningText = UIHelper.CreateText("HookWarn", _hookWindowRoot, "¡PICADA!\nPULSA [ESPACIO] PARA CLAVAR", _font, 44, new Vector2(0, 44), new Vector2(680, 114), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _hookWarningText.color = new Color(1f, 0.92f, 0.35f);
             UIHelper.AddOutline(_hookWarningText, Color.black, 3f);
-            _hookWindowTimerBar = UIHelper.CreateSlider("HookTimer", _hookWindowRoot, new Vector2(0, -44), new Vector2(600, 22), new Color(1f, 0.80f, 0.20f));
+            _hookWindowTimerBar = UIHelper.CreateSlider("HookTimer", _hookWindowRoot, new Vector2(0, -34), new Vector2(600, 24), new Color(0.95f, 0.52f, 0.20f));
             _hookWindowTimerBar.minValue = 0f; _hookWindowTimerBar.maxValue = 1f;
-            Button mobileHookBtn = UIHelper.CreateButton("HookTouchBtn", _hookWindowRoot, "CLAVAR AHORA [ESPACIO]", _font, new Vector2(0, -82), new Vector2(360, 40), new Vector2(0.5f, 0.5f), 19);
+            UIHelper.CreateImagePanel("HookPerfectZone", _hookWindowTimerBar.transform, new Color(1f, 0.92f, 0.25f, 0.50f),
+                FishingBalanceConfig.HookPerfectMinProgress, 0f, FishingBalanceConfig.HookPerfectMaxProgress, 1f, false);
+            Text hookPerfectHint = UIHelper.CreateText("HookPerfHint", _hookWindowRoot, "★ ZONA DORADA = CLAVADO PERFECTO ★", _font, 15, new Vector2(0, -56), new Vector2(560, 22), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            hookPerfectHint.color = new Color(1f, 0.92f, 0.45f);
+            Button mobileHookBtn = UIHelper.CreateButton("HookTouchBtn", _hookWindowRoot, "CLAVAR AHORA [ESPACIO]", _font, new Vector2(0, -88), new Vector2(360, 40), new Vector2(0.5f, 0.5f), 19);
             mobileHookBtn.onClick.AddListener(TryPerformHook);
             UIHelper.StyleButton(mobileHookBtn, new Color(0.75f, 0.18f, 0.16f), new Color(1f, 0.88f, 0.35f));
             _hookWindowRoot.gameObject.SetActive(false);
@@ -293,9 +325,21 @@ namespace NightCast.Runtime
             switchBaitBtn.onClick.AddListener(CycleCompatibleBait);
             UIHelper.StyleButton(switchBaitBtn, new Color(0.10f, 0.24f, 0.38f), new Color(0.45f, 0.85f, 1f));
 
-            Button cutLineBtn = UIHelper.CreateButton("CutLineBtn", blBg, "CORTAR SEDAL [Clic Der.]", _font, new Vector2(0, -48), new Vector2(324, 50), new Vector2(0.5f, 0.5f), 20);
-            cutLineBtn.onClick.AddListener(CutLine);
-            UIHelper.StyleButton(cutLineBtn, new Color(0.76f, 0.14f, 0.16f), new Color(1f, 0.55f, 0.55f));
+            _cutLineBtn = UIHelper.CreateButton("CutLineBtn", blBg, "CORTAR SEDAL [Clic Der. + C]", _font, new Vector2(0, -48), new Vector2(324, 50), new Vector2(0.5f, 0.5f), 18);
+            _cutLineBtnText = _cutLineBtn.GetComponentInChildren<Text>();
+            _cutLineBtn.onClick.AddListener(RequestCutLine);
+            UIHelper.StyleButton(_cutLineBtn, new Color(0.76f, 0.14f, 0.16f), new Color(1f, 0.55f, 0.55f));
+
+            // Botones tactiles/raton para Kayak (Nivel 4)
+            _kayakSteerGroup = UIHelper.CreateHudBg("KayakSteerGroup", hudRoot, 0f, 0f, new Vector2(406, 28), new Vector2(180, 62),
+                new Color(0.02f, 0.08f, 0.14f, 0.86f), new Color(0.35f, 0.92f, 0.72f, 0.80f));
+            Button kayakLeftBtn = UIHelper.CreateButton("KayakLeftBtn", _kayakSteerGroup, "◄ [A]", _font, new Vector2(-44, 0), new Vector2(78, 46), new Vector2(0.5f, 0.5f), 18);
+            UIHelper.StyleButton(kayakLeftBtn, new Color(0.08f, 0.24f, 0.30f), new Color(0.40f, 0.95f, 0.75f));
+            BindHoldAxisButton(kayakLeftBtn.gameObject, -1f);
+            Button kayakRightBtn = UIHelper.CreateButton("KayakRightBtn", _kayakSteerGroup, "[D] ►", _font, new Vector2(44, 0), new Vector2(78, 46), new Vector2(0.5f, 0.5f), 18);
+            UIHelper.StyleButton(kayakRightBtn, new Color(0.08f, 0.24f, 0.30f), new Color(0.40f, 0.95f, 0.75f));
+            BindHoldAxisButton(kayakRightBtn.gameObject, 1f);
+            _kayakSteerGroup.gameObject.SetActive(false);
 
             // --- BOTTOM-RIGHT: End Night + Circular Sonar (Level 4) ---
             RectTransform brBg = UIHelper.CreateHudBg("BR_BG", hudRoot, 1f, 0f, new Vector2(-32, 28), new Vector2(290, 64),
@@ -401,9 +445,25 @@ namespace NightCast.Runtime
             }
         }
 
+        private void BindHoldAxisButton(GameObject buttonObj, float axisValue)
+        {
+            var trigger = buttonObj.AddComponent<EventTrigger>();
+            var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+            down.callback.AddListener(_ => _fishingInput?.SetVirtualHorizontal(axisValue));
+            trigger.triggers.Add(down);
+
+            var up = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
+            up.callback.AddListener(_ => _fishingInput?.SetVirtualHorizontal(0f));
+            trigger.triggers.Add(up);
+
+            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+            exit.callback.AddListener(_ => _fishingInput?.SetVirtualHorizontal(0f));
+            trigger.triggers.Add(exit);
+        }
+
         private void PerformRhythmicJerk() => _fishingSession?.PerformRhythmicJerk();
         private void TryPerformHook() => _fishingSession?.TryPerformHook();
-        private void CutLine() => _fishingSession?.CutLine();
+        private void RequestCutLine() => _fishingSession?.RequestCutLine();
         private void CycleCompatibleBait() => _fishingSession?.CycleCompatibleBait();
         private void EndNightManually() => _fishingSession?.EndNightManually();
 
@@ -519,6 +579,7 @@ namespace NightCast.Runtime
 
             _sonarPanel.gameObject.SetActive(modality.UsesSonar);
             _underwaterSonarCone.gameObject.SetActive(modality.UsesSonar);
+            _kayakSteerGroup.gameObject.SetActive(modality.UsesKayak);
             _rockHazardVisual.gameObject.SetActive(modality.HasRockHazard);
             _combatHudGroup.gameObject.SetActive(false);
             _hookWindowRoot.gameObject.SetActive(false);
@@ -526,6 +587,7 @@ namespace NightCast.Runtime
             _lureGaugeRoot.gameObject.SetActive(false);
             _frenzyBanner.gameObject.SetActive(false);
             _rockWarningBarRoot.gameObject.SetActive(false);
+            _catchPopupPresenter?.Hide();
             HideAllSonarBlips();
         }
 
@@ -582,6 +644,25 @@ namespace NightCast.Runtime
         {
             if (_frenzyBanner != null) _frenzyBanner.gameObject.SetActive(active);
             _hudLastFrenzySec = -1;
+        }
+
+        void IFishingSessionCallbacks.OnCutLineArmChanged(bool armed)
+        {
+            if (_cutLineBtn == null) return;
+            if (_cutLineBtnText != null)
+            {
+                _cutLineBtnText.text = armed
+                    ? "¿CONFIRMAR CORTE? [C / Clic Der.]"
+                    : "CORTAR SEDAL [Clic Der. + C]";
+            }
+            UIHelper.StyleButton(_cutLineBtn,
+                armed ? new Color(0.95f, 0.35f, 0.08f) : new Color(0.76f, 0.14f, 0.16f),
+                armed ? new Color(1f, 0.94f, 0.35f) : new Color(1f, 0.55f, 0.55f));
+        }
+
+        void IFishingSessionCallbacks.OnCaptureCompleted(FishSpecies species, float weight, CaptureRewardResult reward, float streakMultiplier)
+        {
+            _catchPopupPresenter?.Show(species, weight, reward, streakMultiplier);
         }
 
         void IFishingSessionCallbacks.OnPersistRequested()
@@ -989,6 +1070,11 @@ namespace NightCast.Runtime
                     _fishBehaviorHudText.color = fish.CurrentState == FishAI.FSMState.Fighting_Tired
                         ? new Color(0.35f, 1f, 0.55f)
                         : new Color(1f, 0.52f, 0.36f);
+                }
+
+                if (_fishStaminaBar != null)
+                {
+                    _fishStaminaBar.value = fish.StaminaRatio;
                 }
 
                 _tensionBar.value = Mathf.Clamp(tensionPct, 0f, _tensionBar.maxValue);

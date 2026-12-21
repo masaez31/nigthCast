@@ -16,6 +16,7 @@ namespace NightCast.Runtime.UI
         private readonly Font _font;
         private readonly Action _onPlayClicked;
         private readonly Action _onNewGameClicked;
+        private readonly Action _onSettingsClicked;
         private readonly Action _onToggleMute;
         private readonly Action _onPrologueFinished;
         private readonly Action _onExitClicked;
@@ -23,6 +24,7 @@ namespace NightCast.Runtime.UI
         public RectTransform SplashRoot { get; private set; }
         public RectTransform TitleRoot { get; private set; }
         public RectTransform PrologueRoot { get; private set; }
+        public bool IsCreditsOpen => _creditsPanel != null && _creditsPanel.gameObject.activeSelf;
 
         private RectTransform _creditsPanel;
         private Button _continueBtn;
@@ -41,6 +43,7 @@ namespace NightCast.Runtime.UI
             Font font,
             Action onPlayClicked,
             Action onNewGameClicked,
+            Action onSettingsClicked,
             Action onToggleMute,
             Action onPrologueFinished,
             Action onExitClicked)
@@ -48,6 +51,7 @@ namespace NightCast.Runtime.UI
             _font = font;
             _onPlayClicked = onPlayClicked;
             _onNewGameClicked = onNewGameClicked;
+            _onSettingsClicked = onSettingsClicked;
             _onToggleMute = onToggleMute;
             _onPrologueFinished = onPrologueFinished;
             _onExitClicked = onExitClicked;
@@ -95,20 +99,24 @@ namespace NightCast.Runtime.UI
             t2.color = new Color(0.55f, 0.90f, 1f);
             UIHelper.AddOutline(t2, Color.black, 2f);
 
-            _continueBtn = UIHelper.CreateButton("PlayBtn", TitleRoot, "JUGAR", _font, new Vector2(0, 95), new Vector2(400, 82), new Vector2(0.5f, 0.5f), 28);
+            _continueBtn = UIHelper.CreateButton("PlayBtn", TitleRoot, "JUGAR", _font, new Vector2(0, 120), new Vector2(420, 78), new Vector2(0.5f, 0.5f), 28);
             _continueBtnText = _continueBtn.GetComponentInChildren<Text>();
             _continueBtn.onClick.AddListener(() => _onPlayClicked?.Invoke());
             UIHelper.StyleButton(_continueBtn, new Color(0.10f, 0.36f, 0.54f), new Color(0.45f, 0.92f, 1f));
 
-            Button newGameBtn = UIHelper.CreateButton("NewGameBtn", TitleRoot, "NUEVA PARTIDA / PRÓLOGO", _font, new Vector2(0, -5), new Vector2(400, 70), new Vector2(0.5f, 0.5f), 22);
+            Button newGameBtn = UIHelper.CreateButton("NewGameBtn", TitleRoot, "NUEVA PARTIDA / PRÓLOGO", _font, new Vector2(0, 30), new Vector2(420, 66), new Vector2(0.5f, 0.5f), 22);
             newGameBtn.onClick.AddListener(() => _onNewGameClicked?.Invoke());
             UIHelper.StyleButton(newGameBtn, new Color(0.08f, 0.22f, 0.36f), new Color(0.35f, 0.78f, 0.95f));
 
-            Button creditsBtn = UIHelper.CreateButton("CreditsBtn", TitleRoot, "CRÉDITOS", _font, new Vector2(0, -95), new Vector2(400, 70), new Vector2(0.5f, 0.5f), 24);
+            Button settingsBtn = UIHelper.CreateButton("SettingsTitleBtn", TitleRoot, "AJUSTES Y CONTROLES", _font, new Vector2(0, -52), new Vector2(420, 66), new Vector2(0.5f, 0.5f), 22);
+            settingsBtn.onClick.AddListener(() => _onSettingsClicked?.Invoke());
+            UIHelper.StyleButton(settingsBtn, new Color(0.09f, 0.20f, 0.32f), new Color(0.45f, 0.85f, 1f));
+
+            Button creditsBtn = UIHelper.CreateButton("CreditsBtn", TitleRoot, "CRÉDITOS", _font, new Vector2(0, -134), new Vector2(420, 66), new Vector2(0.5f, 0.5f), 23);
             creditsBtn.onClick.AddListener(() => _creditsPanel.gameObject.SetActive(true));
             UIHelper.StyleButton(creditsBtn, new Color(0.10f, 0.16f, 0.28f), new Color(0.45f, 0.75f, 1f));
 
-            Button exitBtn = UIHelper.CreateButton("ExitBtn", TitleRoot, "SALIR", _font, new Vector2(0, -185), new Vector2(400, 70), new Vector2(0.5f, 0.5f), 24);
+            Button exitBtn = UIHelper.CreateButton("ExitBtn", TitleRoot, "SALIR", _font, new Vector2(0, -216), new Vector2(420, 66), new Vector2(0.5f, 0.5f), 23);
             exitBtn.onClick.AddListener(() => _onExitClicked?.Invoke());
             UIHelper.StyleButton(exitBtn, new Color(0.34f, 0.10f, 0.14f), new Color(1f, 0.45f, 0.48f));
 
@@ -169,6 +177,23 @@ namespace NightCast.Runtime.UI
         public void UpdateMuteLabel(bool audioMuted)
         {
             if (_titleMuteBtnText != null) _titleMuteBtnText.text = audioMuted ? "Audio: OFF" : "Audio: ON";
+        }
+
+        public void CloseCredits()
+        {
+            if (_creditsPanel != null) _creditsPanel.gameObject.SetActive(false);
+        }
+
+        public void HandlePrologueKeyboard()
+        {
+            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.RightArrow))
+            {
+                AdvancePrologue();
+            }
+            else if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                FinishPrologue();
+            }
         }
 
         public void StartPrologue()
@@ -233,8 +258,12 @@ namespace NightCast.Runtime.UI
         private Text _portRankText;
         private Text _portGearText;
         private Text _portWarningText;
+        private Text _portObjectiveText;
         private Text _portFreeModeBadge;
         private Text _portMuteBtnText;
+        private Button _emergencyAidBtn;
+        private Text _emergencyAidBtnText;
+        private Action _onEmergencyAid;
 
         private Text _mateoNameText;
         private Text _mateoDialogText;
@@ -253,12 +282,15 @@ namespace NightCast.Runtime.UI
             Action onOpenJournal,
             Action onBackToTitle,
             Action onToggleMute,
-            Action onTalkMateo)
+            Action onOpenSettings,
+            Action onTalkMateo,
+            Action onEmergencyAid)
         {
             _font = font;
             _economyService = economyService;
+            _onEmergencyAid = onEmergencyAid;
 
-            BuildPort(staticRoot, onOpenMap, onOpenGarage, onOpenShop, onOpenJournal, onBackToTitle, onToggleMute, onTalkMateo);
+            BuildPort(staticRoot, onOpenMap, onOpenGarage, onOpenShop, onOpenJournal, onBackToTitle, onToggleMute, onOpenSettings, onTalkMateo);
             BuildMateoOverlay(modalRoot);
         }
 
@@ -270,6 +302,7 @@ namespace NightCast.Runtime.UI
             Action onOpenJournal,
             Action onBackToTitle,
             Action onToggleMute,
+            Action onOpenSettings,
             Action onTalkMateo)
         {
             PortRoot = UIHelper.CreatePanel("PortScreen", root);
@@ -288,12 +321,17 @@ namespace NightCast.Runtime.UI
             _portGearText = UIHelper.CreateText("PortGear", topBar, "", _font, 22, new Vector2(360, 0), new Vector2(720, 62), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight);
             _portGearText.color = new Color(0.86f, 0.95f, 1f);
 
-            Text portTitle = UIHelper.CreateText("PortTitle", PortRoot, "PUERTO BASE", _font, 68, new Vector2(0, 340), new Vector2(900, 95), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            Text portTitle = UIHelper.CreateText("PortTitle", PortRoot, "PUERTO BASE", _font, 64, new Vector2(0, 355), new Vector2(900, 86), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(portTitle, Color.black, 3f);
 
-            _portFreeModeBadge = UIHelper.CreateText("FreeModeBadge", PortRoot, "", _font, 24, new Vector2(0, 272), new Vector2(1100, 42), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _portFreeModeBadge = UIHelper.CreateText("FreeModeBadge", PortRoot, "", _font, 23, new Vector2(0, 294), new Vector2(1180, 38), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _portFreeModeBadge.color = new Color(1f, 0.85f, 0.30f);
             UIHelper.AddOutline(_portFreeModeBadge, Color.black, 2f);
+
+            RectTransform objBanner = UIHelper.CreateHudBg("PortObjectiveBanner", PortRoot, 0.5f, 0.5f, new Vector2(0, 234), new Vector2(1220, 48),
+                new Color(0.03f, 0.10f, 0.20f, 0.88f), new Color(0.42f, 0.90f, 1f, 0.78f));
+            _portObjectiveText = UIHelper.CreateText("PortObjectiveTxt", objBanner, "", _font, 20, Vector2.zero, new Vector2(1180, 38), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _portObjectiveText.color = new Color(0.88f, 0.98f, 1f);
 
             Sprite mateoSp = UIHelper.LoadSprite("Art/mateo", true);
             RectTransform mateoCard = UIHelper.CreateHudBg("MateoDock", PortRoot, 0f, 0f, new Vector2(48, 42), new Vector2(230, 310),
@@ -320,13 +358,23 @@ namespace NightCast.Runtime.UI
             btnJournal.onClick.AddListener(() => onOpenJournal?.Invoke());
             UIHelper.StyleButton(btnJournal, new Color(0.10f, 0.24f, 0.22f, 0.95f), new Color(0.35f, 0.95f, 0.70f));
 
-            _portWarningText = UIHelper.CreateText("PortWarning", PortRoot, "", _font, 25, new Vector2(0, -165), new Vector2(1100, 50), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
-            _portWarningText.color = new Color(1f, 0.45f, 0.42f);
+            _portWarningText = UIHelper.CreateText("PortWarning", PortRoot, "", _font, 23, new Vector2(0, -155), new Vector2(1120, 44), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _portWarningText.color = new Color(1f, 0.55f, 0.42f);
             UIHelper.AddOutline(_portWarningText, Color.black, 2f);
 
-            Button backTitleBtn = UIHelper.CreateButton("BackTitleBtn", PortRoot, "Menú Principal", _font, new Vector2(0, -280), new Vector2(280, 62), new Vector2(0.5f, 0.5f), 22);
+            _emergencyAidBtn = UIHelper.CreateButton("EmergencyAidBtn", PortRoot, "AYUDA DE LA COFRADÍA (GRATIS)", _font, new Vector2(0, -212), new Vector2(540, 52), new Vector2(0.5f, 0.5f), 20);
+            _emergencyAidBtnText = _emergencyAidBtn.GetComponentInChildren<Text>();
+            _emergencyAidBtn.onClick.AddListener(() => _onEmergencyAid?.Invoke());
+            UIHelper.StyleButton(_emergencyAidBtn, new Color(0.14f, 0.40f, 0.24f), new Color(0.45f, 1f, 0.65f));
+            _emergencyAidBtn.gameObject.SetActive(false);
+
+            Button backTitleBtn = UIHelper.CreateButton("BackTitleBtn", PortRoot, "Menú Principal", _font, new Vector2(0, -295), new Vector2(280, 62), new Vector2(0.5f, 0.5f), 22);
             backTitleBtn.onClick.AddListener(() => onBackToTitle?.Invoke());
             UIHelper.StyleButton(backTitleBtn, new Color(0.12f, 0.15f, 0.24f, 0.92f), new Color(0.55f, 0.70f, 0.88f));
+
+            Button portSettingsBtn = UIHelper.CreateButton("SettingsPortBtn", PortRoot, "Ajustes / Controles", _font, new Vector2(-238, 42), new Vector2(230, 52), new Vector2(1f, 0f), 19);
+            portSettingsBtn.onClick.AddListener(() => onOpenSettings?.Invoke());
+            UIHelper.StyleButton(portSettingsBtn, new Color(0.08f, 0.16f, 0.28f, 0.92f), new Color(0.45f, 0.85f, 1f));
 
             Button portMuteBtn = UIHelper.CreateButton("MutePortBtn", PortRoot, "Audio: ON", _font, new Vector2(-42, 42), new Vector2(180, 52), new Vector2(1f, 0f), 20);
             _portMuteBtnText = portMuteBtn.GetComponentInChildren<Text>();
@@ -376,6 +424,22 @@ namespace NightCast.Runtime.UI
             _portFreeModeBadge.text = player.freeModeUnlocked
                 ? "★ MURO DE HONOR DE LA LONJA — MODO LIBRE DE CAZA DE RÉCORDS ACTIVO (4/4 REYES) ★"
                 : $"Reyes de la Noche derrotados: {kings} / 4  •  {loadout.Reel.nombre}";
+
+            if (_portObjectiveText != null)
+            {
+                _portObjectiveText.text = _economyService.GetNextObjectiveText(player);
+            }
+
+            bool needsAid = _economyService.NeedsEmergencyAid(player, out string aidDesc);
+            if (_emergencyAidBtn != null)
+            {
+                _emergencyAidBtn.gameObject.SetActive(needsAid);
+                if (needsAid)
+                {
+                    _portWarningText.text = aidDesc;
+                    if (_emergencyAidBtnText != null) _emergencyAidBtnText.text = "RECIBIR AYUDA DE LA COFRADÍA (GRATIS)";
+                }
+            }
         }
 
         public void UpdateMuteLabel(bool audioMuted)

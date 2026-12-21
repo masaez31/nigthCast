@@ -228,6 +228,9 @@ namespace NightCast.Core
         public bool freeModeUnlocked = false;
         public bool demoUnlockAll = false;
         public bool audioMuted = false;
+        public float musicVolume = 1.0f;
+        public float sfxVolume = 1.0f;
+        public bool volumesInitialized = true;
 
         // Indices O(1) en memoria (no serializados; se sincronizan automaticamente tras JsonUtility.FromJson)
         [NonSerialized] private Dictionary<string, RodDurabilityEntry> _rodDurabilityIndex;
@@ -292,7 +295,10 @@ namespace NightCast.Core
                 prologueSeen = false,
                 freeModeUnlocked = false,
                 demoUnlockAll = false,
-                audioMuted = false
+                audioMuted = false,
+                musicVolume = 1.0f,
+                sfxVolume = 1.0f,
+                volumesInitialized = true
             };
             s.ownedRodIds.Add("rod_basica");
             s.ownedReelIds.Add("reel_basico");
@@ -436,7 +442,7 @@ namespace NightCast.Core
             new RodData
             {
                 id = "rod_carbono",
-                nombre = "Caña Carbono Spinning",
+                nombre = "Daiwa Caldia Seabass (Carbono)",
                 modalidadOptima = FishingModality.Spinning,
                 accionPotencia = 108f,
                 elasticidad = 8f,
@@ -492,7 +498,7 @@ namespace NightCast.Core
             new ReelData
             {
                 id = "reel_spinning",
-                nombre = "Carrete Ligero y Preciso",
+                nombre = "Daiwa Fuego LT (Spinning)",
                 frenoMaximoMult = 1.28f,
                 suavidad = 4f,
                 velocidadRecogida = 13.5f,

@@ -192,8 +192,8 @@ namespace NightCast.Runtime.Fishing
         public override void GetLureHudText(out string label, out string hint, out string logMessage)
         {
             label = "EGING — PROFUNDIDAD DEL PAJARITO (¡NO TOQUES EL FONDO!)";
-            hint = "Pulsa [E] o el botón TIRÓN con ritmo para elevar el señuelo y atraer cefalópodos";
-            logMessage = "Da tirones rítmicos [E] antes de que el pajarito toque las rocas del fondo.";
+            hint = "Pulsa [E], [Clic Izq.] o TIRÓN con ritmo para elevar el señuelo y atraer cefalópodos";
+            logMessage = "Da tirones rítmicos [E / Clic Izq.] antes de que el pajarito toque las rocas del fondo.";
         }
 
         public override LureTickOutcome TickWorkingLure(ref LureWorkState state, ref float castDistance, bool isFrenzy, bool primaryHeld, float dt)

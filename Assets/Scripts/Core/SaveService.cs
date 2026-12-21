@@ -99,6 +99,19 @@ namespace NightCast.Core
             if (!s.ownedRodIds.Contains("rod_basica")) s.ownedRodIds.Add("rod_basica");
             if (!s.ownedReelIds.Contains("reel_basico")) s.ownedReelIds.Add("reel_basico");
             if (!s.ownedLineIds.Contains("line_mono")) s.ownedLineIds.Add("line_mono");
+
+            if (!s.volumesInitialized)
+            {
+                s.musicVolume = 1.0f;
+                s.sfxVolume = 1.0f;
+                s.volumesInitialized = true;
+            }
+            else
+            {
+                s.musicVolume = CoreMath.Clamp01(s.musicVolume);
+                s.sfxVolume = CoreMath.Clamp01(s.sfxVolume);
+            }
+
             s.RebuildIndices();
         }
     }

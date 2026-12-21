@@ -231,5 +231,118 @@ namespace NightCast.Core
         {
             return (GetReputationLevel(player) - 1) * 0.04f;
         }
+
+        /// <summary>
+        /// Anti-softlock economico: detecta si el jugador no puede pescar ni comprar cebo/reparar
+        /// su cana basica por falta total de fondos.
+        /// </summary>
+        public bool NeedsEmergencyAid(PlayerState player, out string aidDescription)
+        {
+            aidDescription = "";
+            if (player == null) return false;
+
+            bool hasUsableRod = false;
+            for (int i = 0; i < player.ownedRodIds.Count; i++)
+            {
+                if (player.GetRodDurability(player.ownedRodIds[i]) > 0.1f)
+                {
+                    hasUsableRod = true;
+                    break;
+                }
+            }
+
+            RodData basicRod = GameCatalog.GetRod("rod_basica");
+            basicRod.durabilidadActual = player.GetRodDurability("rod_basica");
+            int basicRepairCost = GetRepairCost(basicRod);
+            bool rodSoftlocked = !hasUsableRod && player.dinero < basicRepairCost;
+
+            bool hasPlayaBait = player.GetBaitStock("bait_tita") > 0 || player.GetBaitStock("bait_gambon") > 0;
+            int minBaitPrice = GameCatalog.GetBait("bait_tita").precio;
+            bool baitSoftlocked = !hasPlayaBait && player.dinero < minBaitPrice;
+
+            if (!rodSoftlocked && !baitSoftlocked) return false;
+
+            if (rodSoftlocked && baitSoftlocked)
+                aidDescription = "Mateo te repara la caña básica y te fía 5 Titas gratis (Ayuda de la Cofradía).";
+            else if (rodSoftlocked)
+                aidDescription = "Mateo te repara la Caña Telescópica Básica gratis para que puedas volver al mar.";
+            else
+                aidDescription = "Mateo te fía 5 Titas gratis para que puedas volver a pescar en la Playa.";
+
+            return true;
+        }
+
+        /// <summary>
+        /// Aplica el rescate de la Cofradia sin regalar dinero (imposible de explotar).
+        /// </summary>
+        public bool ApplyEmergencyAid(PlayerState player, out string resultMessage)
+        {
+            resultMessage = "";
+            if (!NeedsEmergencyAid(player, out _)) return false;
+
+            bool repaired = false;
+            bool giftedBait = false;
+
+            bool hasUsableRod = false;
+            for (int i = 0; i < player.ownedRodIds.Count; i++)
+            {
+                if (player.GetRodDurability(player.ownedRodIds[i]) > 0.1f)
+                {
+                    hasUsableRod = true;
+                    break;
+                }
+            }
+
+            if (!hasUsableRod)
+            {
+                RodData basicRod = GameCatalog.GetRod("rod_basica");
+                player.SetRodDurability("rod_basica", basicRod.durabilidadMax);
+                player.equippedRodId = "rod_basica";
+                repaired = true;
+            }
+
+            if (player.GetBaitStock("bait_tita") <= 0 && player.GetBaitStock("bait_gambon") <= 0)
+            {
+                player.SetBaitStock("bait_tita", 5);
+                player.equippedBaitId = "bait_tita";
+                giftedBait = true;
+            }
+
+            if (repaired && giftedBait)
+                resultMessage = "«Toma, muchacho: caña básica apañada y 5 Titas de la Cofradía. ¡A la playa a remontar!»";
+            else if (repaired)
+                resultMessage = "«Te he apañado la caña telescópica básica por esta vez. ¡No bloquees el freno!»";
+            else
+                resultMessage = "«Toma 5 Titas de la Cofradía para que vuelvas a la Playa y recuperes la racha.»";
+
+            return true;
+        }
+
+        /// <summary>
+        /// Objetivo claro y dinamico para guiar al jugador en el Puerto Base y Mapa.
+        /// </summary>
+        public string GetNextObjectiveText(PlayerState player)
+        {
+            if (player == null) return "";
+            if (player.freeModeUnlocked)
+            {
+                return "★ OBJETIVO COMPLETADO — MODO LIBRE: Caza récords de peso y completa las 14 especies del Cuaderno.";
+            }
+
+            if (!player.defeatedBossIds.Contains("boss_sargo"))
+                return "OBJETIVO ACTUAL: Pesca en Playa de Arena (N1), encadena rachas y derrota a El Gran Sargo Real.";
+            if (!player.ownedLicenseIds.Contains("lic_espigon"))
+                return "OBJETIVO ACTUAL: Compra la Licencia del Espigón (€140) y Pajaritos Eging en la Lonja para abrir Nivel 2.";
+            if (!player.defeatedBossIds.Contains("boss_calamar"))
+                return "OBJETIVO ACTUAL: Pesca a Eging en El Espigón (N2) y derrota a El Calamar Fantasma.";
+            if (!player.ownedLicenseIds.Contains("lic_acantilados"))
+                return "OBJETIVO ACTUAL: Compra la Licencia Acantilados (€360), Minnows y equipo técnico para abrir Nivel 3.";
+            if (!player.defeatedBossIds.Contains("boss_llampuga"))
+                return "OBJETIVO ACTUAL: Pesca a Spinning en Acantilados (N3) y derrota a La Llampuga Dorada.";
+            if (!player.ownedLicenseIds.Contains("lic_altamar"))
+                return "OBJETIVO ACTUAL: Compra la Licencia Alta Mar (€720), Metal Jigs y equipo pesado para abrir Nivel 4.";
+
+            return "OBJETIVO FINAL: Navega con la sonda en Alta Mar (N4) y captura a El Coloso del Abismo (Atún Rojo Gigante).";
+        }
     }
 }

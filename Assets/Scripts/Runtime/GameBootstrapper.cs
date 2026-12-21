@@ -35,6 +35,8 @@ namespace NightCast.Runtime
         private SplashTitlePresenter _splashTitlePresenter;
         private PortHubPresenter _portHubPresenter;
         private DawnSummaryPresenter _dawnPresenter;
+        private PauseSettingsPresenter _pauseSettingsPresenter;
+        private CatchPopupPresenter _catchPopupPresenter;
 
         // Splash & Narrative Pending Flags
         private float _splashTimer;
@@ -71,6 +73,7 @@ namespace NightCast.Runtime
             _feedbackManager = gameObject.AddComponent<FeedbackManager>();
             _audioManager = gameObject.AddComponent<AudioManager>();
             _audioManager.SetMuted(_playerState.audioMuted);
+            _audioManager.SetVolumes(_playerState.musicVolume, _playerState.sfxVolume);
 
             _saveBinding = new EventBinding<SaveRequestedEvent>(OnSaveRequested);
             RegisterEvents();
@@ -152,6 +155,7 @@ namespace NightCast.Runtime
                 staticRoot, _font,
                 OnTitlePlayClicked,
                 OnNewGameClicked,
+                OpenSettingsFromMenu,
                 ToggleAudioMute,
                 FinishPrologue,
                 ExitGame);
@@ -164,9 +168,20 @@ namespace NightCast.Runtime
                 ShowJournalScreen,
                 ShowTitleScreen,
                 ToggleAudioMute,
-                OnTalkToMateoClicked);
+                OpenSettingsFromMenu,
+                OnTalkToMateoClicked,
+                OnPortEmergencyAidClicked);
 
             _dawnPresenter = new DawnSummaryPresenter(staticRoot, _font, _economyService, ShowPortScreen);
+
+            _pauseSettingsPresenter = new PauseSettingsPresenter(
+                modalRoot, _font,
+                ClosePauseOrSettings,
+                OnReturnToPortFromPause,
+                ToggleAudioMute,
+                OnAudioVolumesChanged);
+
+            _catchPopupPresenter = new CatchPopupPresenter(_canvasHierarchy.FishingHudRoot, _font);
 
             BuildMetaPresenters(staticRoot);
             BuildFishingScreen(_canvasHierarchy);
@@ -198,18 +213,108 @@ namespace NightCast.Runtime
                 return;
             }
 
+            if (_pauseSettingsPresenter != null && _pauseSettingsPresenter.IsOpen)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    ClosePauseOrSettings();
+                }
+                return;
+            }
+
             if (_portHubPresenter != null && _portHubPresenter.IsMateoOpen)
             {
                 if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Escape))
                 {
                     _portHubPresenter.CloseMateoDialog();
+                    _fishingInput?.SuppressNextFrame();
                 }
                 return;
             }
 
+            if (_screenRouter != null)
+            {
+                if (_screenRouter.IsActive(ScreenId.Fishing))
+                {
+                    if (Input.GetKeyDown(KeyCode.Escape))
+                    {
+                        OpenFishingPause();
+                        return;
+                    }
+                    UpdateFishingLoop();
+                    _catchPopupPresenter?.Tick(Time.deltaTime);
+                    return;
+                }
+
+                if (_screenRouter.IsActive(ScreenId.Prologue))
+                {
+                    _splashTitlePresenter?.HandlePrologueKeyboard();
+                    return;
+                }
+
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    if (_screenRouter.IsActive(ScreenId.Title) && _splashTitlePresenter != null && _splashTitlePresenter.IsCreditsOpen)
+                    {
+                        _splashTitlePresenter.CloseCredits();
+                    }
+                    else if (_screenRouter.IsActive(ScreenId.Garage) ||
+                             _screenRouter.IsActive(ScreenId.Shop) ||
+                             _screenRouter.IsActive(ScreenId.Journal) ||
+                             _screenRouter.IsActive(ScreenId.Map))
+                    {
+                        ShowPortScreen();
+                    }
+                }
+            }
+        }
+
+        private void OpenSettingsFromMenu()
+        {
+            _pauseSettingsPresenter?.Open(_playerState, inFishing: false);
+        }
+
+        private void OpenFishingPause()
+        {
+            _fishingSession?.SetPaused(true);
+            _pauseSettingsPresenter?.Open(_playerState, inFishing: true);
+        }
+
+        private void ClosePauseOrSettings()
+        {
+            _pauseSettingsPresenter?.Close();
             if (_screenRouter != null && _screenRouter.IsActive(ScreenId.Fishing))
             {
-                UpdateFishingLoop();
+                _fishingSession?.SetPaused(false);
+                _fishingInput?.SuppressNextFrame();
+            }
+        }
+
+        private void OnReturnToPortFromPause()
+        {
+            _pauseSettingsPresenter?.Close();
+            _fishingSession?.SetPaused(false);
+            EndNightManually();
+        }
+
+        private void OnAudioVolumesChanged(float musicVol, float sfxVol)
+        {
+            _playerState.musicVolume = Mathf.Clamp01(musicVol);
+            _playerState.sfxVolume = Mathf.Clamp01(sfxVol);
+            _playerState.volumesInitialized = true;
+            EventBus<AudioVolumeChangedEvent>.Raise(new AudioVolumeChangedEvent(_playerState.musicVolume, _playerState.sfxVolume));
+            EventBus<SaveRequestedEvent>.Raise(new SaveRequestedEvent(false));
+        }
+
+        private void OnPortEmergencyAidClicked()
+        {
+            if (_economyService.ApplyEmergencyAid(_playerState, out string msg))
+            {
+                EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_catch_fanfare", 0.7f, 1.05f));
+                EventBus<SaveRequestedEvent>.Raise(new SaveRequestedEvent(true));
+                _portHubPresenter.RefreshPort(_playerState);
+                _portHubPresenter.ShowMateoDialog(new MateoDialogData(
+                    "mateo_aid", "MATEO — AYUDA DE LA COFRADÍA", msg, "voice_mateo_intro"));
             }
         }
 
@@ -225,12 +330,15 @@ namespace NightCast.Runtime
         {
             _splashTitlePresenter?.UpdateMuteLabel(_playerState.audioMuted);
             _portHubPresenter?.UpdateMuteLabel(_playerState.audioMuted);
+            _pauseSettingsPresenter?.UpdateMuteState(_playerState.audioMuted);
             if (_fishMuteBtnText != null) _fishMuteBtnText.text = _playerState.audioMuted ? "Mudo" : "Sonido";
         }
 
         private void ShowTitleScreen()
         {
             _fishingSession?.AbortSession();
+            _pauseSettingsPresenter?.Close();
+            _catchPopupPresenter?.Hide();
             EventBus<TensionAudioEvent>.Raise(new TensionAudioEvent(0f, false));
             EventBus<StopVoiceEvent>.Raise(new StopVoiceEvent());
             EventBus<PlayMusicEvent>.Raise(new PlayMusicEvent("music_lofi_night", 0.26f));
@@ -259,6 +367,7 @@ namespace NightCast.Runtime
             SaveService.DeleteSave();
             _playerState = PlayerState.CreateDefault();
             EventBus<AudioMuteChangedEvent>.Raise(new AudioMuteChangedEvent(_playerState.audioMuted));
+            EventBus<AudioVolumeChangedEvent>.Raise(new AudioVolumeChangedEvent(_playerState.musicVolume, _playerState.sfxVolume));
             SaveService.Save(_playerState);
             StartPrologue();
         }
@@ -279,6 +388,8 @@ namespace NightCast.Runtime
         private void ShowPortScreen()
         {
             _fishingSession?.AbortSession();
+            _pauseSettingsPresenter?.Close();
+            _catchPopupPresenter?.Hide();
             EventBus<TensionAudioEvent>.Raise(new TensionAudioEvent(0f, false));
             EventBus<PlayMusicEvent>.Raise(new PlayMusicEvent("music_lofi_night", 0.26f));
             EventBus<PlayAmbienceEvent>.Raise(new PlayAmbienceEvent("amb_waves_calm", 0.20f));
@@ -317,6 +428,8 @@ namespace NightCast.Runtime
         private void ShowDawnSummary(NightSessionStats stats)
         {
             _fishingSession?.AbortSession();
+            _pauseSettingsPresenter?.Close();
+            _catchPopupPresenter?.Hide();
             EventBus<TensionAudioEvent>.Raise(new TensionAudioEvent(0f, false));
             EventBus<PlayMusicEvent>.Raise(new PlayMusicEvent("music_lofi_night", 0.28f));
             EventBus<PlayAmbienceEvent>.Raise(new PlayAmbienceEvent("amb_waves_calm", 0.22f));

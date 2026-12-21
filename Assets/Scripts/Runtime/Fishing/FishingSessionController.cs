@@ -42,6 +42,8 @@ namespace NightCast.Runtime.Fishing
         void OnFishSpeciesChanged(FishSpecies species);
         void OnFightUiHidden();
         void OnFrenzyStateChanged(bool active);
+        void OnCutLineArmChanged(bool armed);
+        void OnCaptureCompleted(FishSpecies species, float weight, CaptureRewardResult reward, float streakMultiplier);
         void OnPersistRequested();
         void OnExpensiveRodBroken();
         void OnEpilogueUnlocked();
@@ -80,8 +82,12 @@ namespace NightCast.Runtime.Fishing
         private readonly CountdownTimer _lightningTimer = new CountdownTimer();
         private readonly CountdownTimer _jerkCooldownTimer = new CountdownTimer();
         private readonly CountdownTimer _dryCastTimer = new CountdownTimer();
+        private readonly CountdownTimer _cutLineArmTimer = new CountdownTimer();
+
+        private const float CutLineArmDuration = 2.5f;
 
         private bool _sessionActive;
+        private bool _isPaused;
         private bool _bossMusicPlaying;
         private bool _loadoutDirty = true;
         private bool _isDryCast;
@@ -89,6 +95,8 @@ namespace NightCast.Runtime.Fishing
         private LureWorkState _lureState = LureWorkState.CreateInitial();
 
         public FishingSessionState State { get; private set; } = FishingSessionState.Idle;
+        public bool IsPaused => _isPaused;
+        public bool IsCutLineArmed => _cutLineArmTimer.IsRunning;
         public IFishingModalityStrategy Modality => _modality;
         public FishingLocation CurrentLocation => _modality.Location;
         public WeatherType CurrentWeather { get; private set; } = WeatherType.Despejado;
@@ -167,6 +175,7 @@ namespace NightCast.Runtime.Fishing
         public void AbortSession()
         {
             _sessionActive = false;
+            _isPaused = false;
             CancelAllTimers();
             _currentFish = null;
             CurrentTension = 0f;
@@ -177,13 +186,34 @@ namespace NightCast.Runtime.Fishing
             IsInRockZone = false;
             _bossMusicPlaying = false;
             _physics.ResetTensionState();
+            _callbacks.OnCutLineArmChanged(false);
             _callbacks.OnTensionAudioChanged(0f, false);
             _callbacks.OnTensionFeedbackReset();
         }
 
+        public void SetPaused(bool paused)
+        {
+            if (_isPaused == paused) return;
+            _isPaused = paused;
+            if (_isPaused)
+            {
+                _callbacks.OnTensionAudioChanged(0f, false);
+            }
+            else
+            {
+                _callbacks.OnResetMouseTrack();
+            }
+        }
+
+        public void AdjustBrake(float direction)
+        {
+            if (!_sessionActive || _isPaused || direction == 0f) return;
+            BrakeLevel = CoreMath.Clamp01(BrakeLevel + CoreMath.Sign(direction) * FishingBalanceConfig.BrakeStep);
+        }
+
         public void Tick(FishingInputFrame input, float rawDeltaTime, float timeNow)
         {
-            if (!_sessionActive || _playerState == null) return;
+            if (!_sessionActive || _isPaused || _playerState == null) return;
 
             float dt = CoreMath.Clamp(rawDeltaTime, 0f, FishingBalanceConfig.MaxDeltaTime);
             if (_loadoutDirty)
@@ -222,11 +252,24 @@ namespace NightCast.Runtime.Fishing
                 BrakeLevel = CoreMath.Clamp01(BrakeLevel + CoreMath.Sign(input.BrakeDelta) * FishingBalanceConfig.BrakeStep);
             }
 
-            // 5. Corte de emergencia
-            if (input.CutLinePressed && State != FishingSessionState.Idle && State != FishingSessionState.Resolution)
+            // 5. Corte de emergencia (doble confirmacion segura segun GDD: Clic Der. + C / doble toque)
+            if (_cutLineArmTimer.IsRunning && _cutLineArmTimer.Tick(dt))
             {
-                CutLine();
-                return;
+                _callbacks.OnCutLineArmChanged(false);
+            }
+
+            if (State != FishingSessionState.Idle && State != FishingSessionState.Resolution)
+            {
+                if (input.CutLinePressed)
+                {
+                    RequestCutLine();
+                    if (State == FishingSessionState.Resolution) return;
+                }
+                else if (input.CutLineConfirmPressed && _cutLineArmTimer.IsRunning)
+                {
+                    CutLine();
+                    return;
+                }
             }
 
             // 6. Movimiento de Kayak en Idle
@@ -351,10 +394,28 @@ namespace NightCast.Runtime.Fishing
             }
         }
 
+        public void RequestCutLine()
+        {
+            if (!_sessionActive || _isPaused || State == FishingSessionState.Idle || State == FishingSessionState.Resolution) return;
+
+            if (_cutLineArmTimer.IsRunning)
+            {
+                CutLine();
+                return;
+            }
+
+            _cutLineArmTimer.Start(CutLineArmDuration);
+            _callbacks.OnCutLineArmChanged(true);
+            _callbacks.OnPlaySfx("sfx_jerk", 0.45f, 1.35f);
+            _callbacks.OnFishingLog("¿CONFIRMAR CORTE DE SEDAL? Pulsa [C], [Clic Der.] o el botón rojo de nuevo (2.5s).");
+        }
+
         public void CutLine()
         {
             if (!_sessionActive || State == FishingSessionState.Idle || State == FishingSessionState.Resolution) return;
 
+            _cutLineArmTimer.Cancel();
+            _callbacks.OnCutLineArmChanged(false);
             _castTimer.Cancel();
             LoseEquippedArtificialLure();
             _callbacks.OnPlaySfx("sfx_cut_line", 0.88f, 1.0f);
@@ -471,6 +532,7 @@ namespace NightCast.Runtime.Fishing
             _lightningTimer.Cancel();
             _jerkCooldownTimer.Cancel();
             _dryCastTimer.Cancel();
+            _cutLineArmTimer.Cancel();
             _isDryCast = false;
         }
 
@@ -622,7 +684,7 @@ namespace NightCast.Runtime.Fishing
         {
             _callbacks.OnStarliteUpdated(false, false);
 
-            if (input.JerkPressed)
+            if (input.JerkPressed || (_modality.Location == FishingLocation.Espigon && input.PrimaryClicked))
             {
                 PerformRhythmicJerk();
             }
@@ -1008,6 +1070,8 @@ namespace NightCast.Runtime.Fishing
                 _callbacks.OnFloatingText("★ ¡MAESTRO DE LA COSTA — MURO DE HONOR DESBLOQUEADO! ★", new Color(1f, 0.90f, 0.25f), new Vector2(0, 225), 36, 3.6f);
             }
 
+            _callbacks.OnCaptureCompleted(_currentFish.Species, weight, res, _playerState.multiplicadorRacha);
+
             // EndFight persiste una unica vez (evita doble guardado sincrono en el mismo frame)
             EndFight();
         }
@@ -1019,6 +1083,8 @@ namespace NightCast.Runtime.Fishing
             CurrentTension = 0f;
             NormalizedTension = 0f;
             _ambushTimer.Cancel();
+            _cutLineArmTimer.Cancel();
+            _callbacks.OnCutLineArmChanged(false);
             _callbacks.OnFightUiHidden();
             _callbacks.OnTensionFeedbackReset();
             _callbacks.OnTensionAudioChanged(0f, false);
