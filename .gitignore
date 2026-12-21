@@ -47,3 +47,6 @@ GDD - Night Cast _1_.pdf
 
 # === Imágenes sin usar en Resources/Art ===
 Assets/Resources/Art/Gemini_Generated_Image_*
+
+.agents/
+skills-lock.json

@@ -1,57 +1,172 @@
 using System.Collections.Generic;
 using UnityEngine;
+using NightCast.Core.Events;
 
 namespace NightCast.Juice
 {
     /// <summary>
-    /// Sistema de audio integral de Night Cast:
-    /// - Carraca de freno procedural en tiempo real (OnAudioFilterRead)
+    /// Sistema de audio integral de Night Cast (Fase 2):
+    /// - Carraca de freno procedural thread-safe (OnAudioFilterRead con campos volatile + activacion bajo demanda)
+    /// - Pool de 4 canales SFX independientes (evita pitch bleed entre truenos/fanfarrias/clicks)
     /// - Musica Lofi Nocturna + transicion dinamica a musica de Jefe
-    /// - Ambiente maritimo (oleaje tranquilo / tormenta)
-    /// - SFX de pesca y lonja
-    /// - Doblaje de voz en espanol para Mateo y el Prologo (con ducking automatico de musica)
+    /// - Ambiente maritimo + ducking automatico durante voces
+    /// - Descarga automatica de clips de voz largos tras finalizar reproduccion
+    /// - Suscripcion limpia a EventBus en OnEnable/OnDisable/OnDestroy
     /// </summary>
     [RequireComponent(typeof(AudioSource))]
     public class AudioManager : MonoBehaviour
     {
+        private const int SfxPoolSize = 4;
+
         private float _sampleRate = 48000f;
         private float _phase = 0f;
         private double _dspTime = 0.0;
 
-        public float TargetTension { get; set; }
-        public bool IsFishRunning { get; set; }
-        public bool IsMuted { get; private set; }
+        // Campos sincronizados de forma atomica entre hilo principal y hilo de audio DSP
+        private volatile int _tensionMilli;
+        private volatile int _sfxVolMilli = 10000;
+        private volatile bool _isFishRunning;
+        private volatile bool _isMuted;
+
+        private float _musicVolumeScale = 1.0f;
+        private float _sfxVolumeScale = 1.0f;
+
+        public float TargetTension
+        {
+            get => _tensionMilli * 0.0001f;
+            set
+            {
+                float clamped = value < 0f ? 0f : (value > 1f ? 1f : value);
+                _tensionMilli = Mathf.RoundToInt(clamped * 10000f);
+                UpdateProceduralSourcePlayback();
+            }
+        }
+
+        public bool IsFishRunning
+        {
+            get => _isFishRunning;
+            set
+            {
+                _isFishRunning = value;
+                UpdateProceduralSourcePlayback();
+            }
+        }
+
+        public bool IsMuted => _isMuted;
 
         private AudioSource _reelProceduralSource;
+        private AudioClip _reelDummyClip;
         private AudioSource _musicSource;
         private AudioSource _ambienceSource;
-        private AudioSource _sfxSource;
+        private AudioSource[] _sfxPool;
+        private int _sfxPoolCursor;
         private AudioSource _voiceSource;
+        private AudioClip _activeVoiceClip;
 
+        // Solo cachea clips reutilizados (musica, ambiente, SFX); las voces largas se liberan al terminar
         private readonly Dictionary<string, AudioClip> _clipCache = new Dictionary<string, AudioClip>();
         private string _currentMusicKey = "";
         private string _currentAmbienceKey = "";
         private float _musicBaseVolume = 0.28f;
         private float _ambBaseVolume = 0.24f;
 
+        // EventBus bindings
+        private EventBinding<PlaySfxEvent> _sfxBinding;
+        private EventBinding<PlayMusicEvent> _musicBinding;
+        private EventBinding<PlayAmbienceEvent> _ambienceBinding;
+        private EventBinding<PlayVoiceEvent> _voiceBinding;
+        private EventBinding<StopVoiceEvent> _stopVoiceBinding;
+        private EventBinding<AudioMuteChangedEvent> _muteBinding;
+        private EventBinding<AudioVolumeChangedEvent> _volumeBinding;
+        private EventBinding<TensionAudioEvent> _tensionBinding;
+        private bool _eventsRegistered;
+
         private void Awake()
         {
             int sr = AudioSettings.outputSampleRate;
             if (sr > 0) _sampleRate = sr;
+            int dummyRate = sr > 0 ? sr : 48000;
 
-            // Canal 0: Carraca procedural en este mismo GameObject (recibe OnAudioFilterRead)
+            // Canal 0: Carraca procedural en este mismo GameObject (solo se reproduce cuando el pez tira)
             _reelProceduralSource = GetComponent<AudioSource>();
             _reelProceduralSource.spatialBlend = 0f;
             _reelProceduralSource.loop = true;
             _reelProceduralSource.playOnAwake = false;
-            _reelProceduralSource.clip = AudioClip.Create("ReelDummy", 44100, 1, 44100, false);
-            _reelProceduralSource.Play();
+            _reelDummyClip = AudioClip.Create("ReelDummy", dummyRate, 1, dummyRate, false);
+            _reelProceduralSource.clip = _reelDummyClip;
 
-            // Canales dedicados en hijos para no interferir con OnAudioFilterRead
             _musicSource = CreateChannel("MusicChannel", true, _musicBaseVolume);
             _ambienceSource = CreateChannel("AmbienceChannel", true, _ambBaseVolume);
-            _sfxSource = CreateChannel("SfxChannel", false, 0.72f);
             _voiceSource = CreateChannel("VoiceChannel", false, 0.95f);
+
+            _sfxPool = new AudioSource[SfxPoolSize];
+            for (int i = 0; i < SfxPoolSize; i++)
+            {
+                _sfxPool[i] = CreateChannel("SfxChannel_" + i, false, 0.72f);
+            }
+
+            _sfxBinding = new EventBinding<PlaySfxEvent>(e => PlaySfx(e.ClipName, e.VolumeScale, e.Pitch));
+            _musicBinding = new EventBinding<PlayMusicEvent>(e => PlayMusic(e.ClipName, e.Volume));
+            _ambienceBinding = new EventBinding<PlayAmbienceEvent>(e => PlayAmbience(e.ClipName, e.Volume));
+            _voiceBinding = new EventBinding<PlayVoiceEvent>(e => PlayVoice(e.ClipName));
+            _stopVoiceBinding = new EventBinding<StopVoiceEvent>(StopVoice);
+            _muteBinding = new EventBinding<AudioMuteChangedEvent>(e => SetMuted(e.IsMuted));
+            _volumeBinding = new EventBinding<AudioVolumeChangedEvent>(e => SetVolumes(e.MusicVolume, e.SfxVolume));
+            _tensionBinding = new EventBinding<TensionAudioEvent>(e =>
+            {
+                TargetTension = e.NormalizedTension;
+                IsFishRunning = e.IsFishRunning;
+            });
+        }
+
+        private void OnEnable()
+        {
+            RegisterEvents();
+        }
+
+        private void OnDisable()
+        {
+            UnregisterEvents();
+        }
+
+        private void OnDestroy()
+        {
+            UnregisterEvents();
+            ReleaseVoiceClip();
+            if (_reelDummyClip != null)
+            {
+                Destroy(_reelDummyClip);
+                _reelDummyClip = null;
+            }
+            _clipCache.Clear();
+        }
+
+        private void RegisterEvents()
+        {
+            if (_eventsRegistered || _sfxBinding == null) return;
+            EventBus<PlaySfxEvent>.Register(_sfxBinding);
+            EventBus<PlayMusicEvent>.Register(_musicBinding);
+            EventBus<PlayAmbienceEvent>.Register(_ambienceBinding);
+            EventBus<PlayVoiceEvent>.Register(_voiceBinding);
+            EventBus<StopVoiceEvent>.Register(_stopVoiceBinding);
+            EventBus<AudioMuteChangedEvent>.Register(_muteBinding);
+            EventBus<AudioVolumeChangedEvent>.Register(_volumeBinding);
+            EventBus<TensionAudioEvent>.Register(_tensionBinding);
+            _eventsRegistered = true;
+        }
+
+        private void UnregisterEvents()
+        {
+            if (!_eventsRegistered) return;
+            EventBus<PlaySfxEvent>.Deregister(_sfxBinding);
+            EventBus<PlayMusicEvent>.Deregister(_musicBinding);
+            EventBus<PlayAmbienceEvent>.Deregister(_ambienceBinding);
+            EventBus<PlayVoiceEvent>.Deregister(_voiceBinding);
+            EventBus<StopVoiceEvent>.Deregister(_stopVoiceBinding);
+            EventBus<AudioMuteChangedEvent>.Deregister(_muteBinding);
+            EventBus<AudioVolumeChangedEvent>.Deregister(_volumeBinding);
+            EventBus<TensionAudioEvent>.Deregister(_tensionBinding);
+            _eventsRegistered = false;
         }
 
         private AudioSource CreateChannel(string childName, bool loop, float vol)
@@ -66,35 +181,66 @@ namespace NightCast.Juice
             return src;
         }
 
-        private AudioClip LoadClip(string name)
+        private AudioClip LoadCachedClip(string clipName)
         {
-            if (string.IsNullOrEmpty(name)) return null;
-            if (_clipCache.TryGetValue(name, out AudioClip cached)) return cached;
-            AudioClip clip = Resources.Load<AudioClip>("Audio/" + name);
-            _clipCache[name] = clip;
+            if (string.IsNullOrEmpty(clipName)) return null;
+            if (_clipCache.TryGetValue(clipName, out AudioClip cached) && cached != null)
+            {
+                return cached;
+            }
+            AudioClip clip = Resources.Load<AudioClip>("Audio/" + clipName);
+            if (clip != null)
+            {
+                _clipCache[clipName] = clip;
+            }
             return clip;
+        }
+
+        private void UpdateProceduralSourcePlayback()
+        {
+            if (_reelProceduralSource == null) return;
+            bool shouldPlay = _isFishRunning && !_isMuted && _tensionMilli > 10;
+            if (shouldPlay && !_reelProceduralSource.isPlaying)
+            {
+                _reelProceduralSource.Play();
+            }
+            else if (!shouldPlay && _reelProceduralSource.isPlaying)
+            {
+                _reelProceduralSource.Stop();
+            }
         }
 
         public void SetMuted(bool muted)
         {
-            IsMuted = muted;
+            _isMuted = muted;
             AudioListener.volume = muted ? 0f : 1f;
+            UpdateProceduralSourcePlayback();
+        }
+
+        public void SetVolumes(float musicVolume, float sfxVolume)
+        {
+            _musicVolumeScale = Mathf.Clamp01(musicVolume);
+            _sfxVolumeScale = Mathf.Clamp01(sfxVolume);
+            _sfxVolMilli = Mathf.RoundToInt(_sfxVolumeScale * 10000f);
+            if (_voiceSource != null) _voiceSource.volume = 0.95f * _sfxVolumeScale;
+            UpdateProceduralSourcePlayback();
         }
 
         public void PlayMusic(string clipName, float volume = 0.28f)
         {
             _musicBaseVolume = volume;
+            if (_musicSource == null) return;
             if (_currentMusicKey == clipName && _musicSource.isPlaying) return;
             _currentMusicKey = clipName;
 
-            AudioClip clip = LoadClip(clipName);
+            AudioClip clip = LoadCachedClip(clipName);
             if (clip == null)
             {
                 _musicSource.Stop();
                 return;
             }
             _musicSource.clip = clip;
-            _musicSource.volume = volume;
+            _musicSource.volume = volume * _musicVolumeScale;
             _musicSource.Play();
         }
 
@@ -107,17 +253,18 @@ namespace NightCast.Juice
         public void PlayAmbience(string clipName, float volume = 0.24f)
         {
             _ambBaseVolume = volume;
+            if (_ambienceSource == null) return;
             if (_currentAmbienceKey == clipName && _ambienceSource.isPlaying) return;
             _currentAmbienceKey = clipName;
 
-            AudioClip clip = LoadClip(clipName);
+            AudioClip clip = LoadCachedClip(clipName);
             if (clip == null)
             {
                 _ambienceSource.Stop();
                 return;
             }
             _ambienceSource.clip = clip;
-            _ambienceSource.volume = volume;
+            _ambienceSource.volume = volume * _musicVolumeScale;
             _ambienceSource.Play();
         }
 
@@ -129,57 +276,102 @@ namespace NightCast.Juice
 
         public void PlaySfx(string clipName, float volumeScale = 1.0f, float pitch = 1.0f)
         {
-            if (_sfxSource == null || IsMuted) return;
-            AudioClip clip = LoadClip(clipName);
+            if (_sfxPool == null || _sfxPool.Length == 0 || _isMuted) return;
+            AudioClip clip = LoadCachedClip(clipName);
             if (clip == null) return;
-            _sfxSource.pitch = Mathf.Clamp(pitch, 0.7f, 1.4f);
-            _sfxSource.PlayOneShot(clip, Mathf.Clamp01(volumeScale));
+
+            AudioSource src = SelectAvailableSfxChannel();
+            src.pitch = Mathf.Clamp(pitch, 0.7f, 1.4f);
+            src.volume = 0.72f * Mathf.Clamp01(volumeScale) * _sfxVolumeScale;
+            src.clip = clip;
+            src.Play();
+        }
+
+        private AudioSource SelectAvailableSfxChannel()
+        {
+            for (int i = 0; i < _sfxPool.Length; i++)
+            {
+                int idx = (_sfxPoolCursor + i) % _sfxPool.Length;
+                if (!_sfxPool[idx].isPlaying)
+                {
+                    _sfxPoolCursor = (idx + 1) % _sfxPool.Length;
+                    return _sfxPool[idx];
+                }
+            }
+            AudioSource fallback = _sfxPool[_sfxPoolCursor];
+            _sfxPoolCursor = (_sfxPoolCursor + 1) % _sfxPool.Length;
+            return fallback;
         }
 
         public void PlayVoice(string clipName)
         {
             if (_voiceSource == null) return;
-            _voiceSource.Stop();
-            if (IsMuted) return;
+            StopVoice();
+            if (_isMuted || string.IsNullOrEmpty(clipName)) return;
 
-            AudioClip clip = LoadClip(clipName);
+            AudioClip clip = Resources.Load<AudioClip>("Audio/" + clipName);
             if (clip == null) return;
+
+            _activeVoiceClip = clip;
             _voiceSource.clip = clip;
-            _voiceSource.volume = 0.95f;
+            _voiceSource.volume = 0.95f * _sfxVolumeScale;
             _voiceSource.Play();
         }
 
         public void StopVoice()
         {
-            if (_voiceSource != null && _voiceSource.isPlaying)
+            if (_voiceSource != null)
             {
-                _voiceSource.Stop();
+                if (_voiceSource.isPlaying) _voiceSource.Stop();
+                _voiceSource.clip = null;
+            }
+            ReleaseVoiceClip();
+        }
+
+        private void ReleaseVoiceClip()
+        {
+            if (_activeVoiceClip != null)
+            {
+                Resources.UnloadAsset(_activeVoiceClip);
+                _activeVoiceClip = null;
             }
         }
 
         private void Update()
         {
-            // Ducking suave de musica y ambiente mientras Mateo o el narrador hablan
+            // Liberar clip de voz largo en cuanto finaliza su reproduccion
             bool voiceSpeaking = _voiceSource != null && _voiceSource.isPlaying;
-            float targetMusic = voiceSpeaking ? _musicBaseVolume * 0.30f : _musicBaseVolume;
-            float targetAmb = voiceSpeaking ? _ambBaseVolume * 0.40f : _ambBaseVolume;
+            if (!voiceSpeaking && _activeVoiceClip != null)
+            {
+                _voiceSource.clip = null;
+                ReleaseVoiceClip();
+            }
 
+            // Ducking suave de musica y ambiente mientras Mateo o el narrador hablan
+            float targetMusic = (voiceSpeaking ? _musicBaseVolume * 0.30f : _musicBaseVolume) * _musicVolumeScale;
+            float targetAmb = (voiceSpeaking ? _ambBaseVolume * 0.40f : _ambBaseVolume) * _musicVolumeScale;
+
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
             if (_musicSource != null)
             {
-                _musicSource.volume = Mathf.MoveTowards(_musicSource.volume, targetMusic, Time.deltaTime * 1.2f);
+                _musicSource.volume = Mathf.MoveTowards(_musicSource.volume, targetMusic, dt * 1.2f);
             }
             if (_ambienceSource != null)
             {
-                _ambienceSource.volume = Mathf.MoveTowards(_ambienceSource.volume, targetAmb, Time.deltaTime * 1.2f);
+                _ambienceSource.volume = Mathf.MoveTowards(_ambienceSource.volume, targetAmb, dt * 1.2f);
             }
         }
 
         private void OnAudioFilterRead(float[] data, int channels)
         {
-            if (_sampleRate <= 0f || IsMuted) return;
+            if (_sampleRate <= 0f || _isMuted || !_isFishRunning) return;
 
-            float clampedTension = TargetTension < 0f ? 0f : (TargetTension > 1f ? 1f : TargetTension);
-            float volume = IsFishRunning ? (0.04f + clampedTension * 0.16f) : 0f;
+            float clampedTension = _tensionMilli * 0.0001f;
+            if (clampedTension < 0f) clampedTension = 0f;
+            else if (clampedTension > 1f) clampedTension = 1f;
+
+            float sfxScale = _sfxVolMilli * 0.0001f;
+            float volume = (0.04f + clampedTension * 0.16f) * sfxScale;
             if (volume <= 0.0001f) return;
 
             float frequency = 420f + (clampedTension * 1080f);

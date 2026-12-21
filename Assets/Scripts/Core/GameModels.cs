@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 namespace NightCast.Core
 {
@@ -178,6 +177,28 @@ namespace NightCast.Core
         public List<string> caughtSummary = new List<string>();
     }
 
+    public readonly struct EquippedLoadout
+    {
+        public readonly RodData Rod;
+        public readonly ReelData Reel;
+        public readonly LineData Line;
+        public readonly BaitData Bait;
+        public readonly float EffectivePower;
+        public readonly float TotalElasticity;
+        public readonly float DurabilityRatio;
+
+        public EquippedLoadout(RodData rod, ReelData reel, LineData line, BaitData bait)
+        {
+            Rod = rod;
+            Reel = reel;
+            Line = line;
+            Bait = bait;
+            EffectivePower = CoreMath.Max(1f, rod.accionPotencia * reel.frenoMaximoMult * line.resistenciaMult);
+            TotalElasticity = rod.elasticidad + line.elasticidadBonus + reel.suavidad;
+            DurabilityRatio = CoreMath.Clamp01(rod.durabilidadActual / CoreMath.Max(1f, rod.durabilidadMax));
+        }
+    }
+
     [Serializable]
     public class PlayerState
     {
@@ -207,6 +228,56 @@ namespace NightCast.Core
         public bool freeModeUnlocked = false;
         public bool demoUnlockAll = false;
         public bool audioMuted = false;
+        public float musicVolume = 1.0f;
+        public float sfxVolume = 1.0f;
+        public bool volumesInitialized = true;
+
+        // Indices O(1) en memoria (no serializados; se sincronizan automaticamente tras JsonUtility.FromJson)
+        [NonSerialized] private Dictionary<string, RodDurabilityEntry> _rodDurabilityIndex;
+        [NonSerialized] private Dictionary<string, BaitStockEntry> _baitStockIndex;
+        [NonSerialized] private Dictionary<string, CatchRecord> _catchRecordIndex;
+
+        public void RebuildIndices()
+        {
+            _rodDurabilityIndex = new Dictionary<string, RodDurabilityEntry>(rodDurabilities.Count);
+            for (int i = 0; i < rodDurabilities.Count; i++)
+            {
+                var e = rodDurabilities[i];
+                if (e != null && !string.IsNullOrEmpty(e.rodId)) _rodDurabilityIndex[e.rodId] = e;
+            }
+
+            _baitStockIndex = new Dictionary<string, BaitStockEntry>(baitStocks.Count);
+            for (int i = 0; i < baitStocks.Count; i++)
+            {
+                var e = baitStocks[i];
+                if (e != null && !string.IsNullOrEmpty(e.baitId)) _baitStockIndex[e.baitId] = e;
+            }
+
+            _catchRecordIndex = new Dictionary<string, CatchRecord>(catchRecords.Count);
+            for (int i = 0; i < catchRecords.Count; i++)
+            {
+                var e = catchRecords[i];
+                if (e != null && !string.IsNullOrEmpty(e.speciesId)) _catchRecordIndex[e.speciesId] = e;
+            }
+        }
+
+        private void EnsureIndices()
+        {
+            if (_rodDurabilityIndex == null || _rodDurabilityIndex.Count != rodDurabilities.Count)
+            {
+                RebuildIndices();
+                return;
+            }
+            if (_baitStockIndex == null || _baitStockIndex.Count != baitStocks.Count)
+            {
+                RebuildIndices();
+                return;
+            }
+            if (_catchRecordIndex == null || _catchRecordIndex.Count != catchRecords.Count)
+            {
+                RebuildIndices();
+            }
+        }
 
         public static PlayerState CreateDefault()
         {
@@ -224,7 +295,10 @@ namespace NightCast.Core
                 prologueSeen = false,
                 freeModeUnlocked = false,
                 demoUnlockAll = false,
-                audioMuted = false
+                audioMuted = false,
+                musicVolume = 1.0f,
+                sfxVolume = 1.0f,
+                volumesInitialized = true
             };
             s.ownedRodIds.Add("rod_basica");
             s.ownedReelIds.Add("reel_basico");
@@ -238,9 +312,10 @@ namespace NightCast.Core
 
         public float GetRodDurability(string rodId)
         {
-            for (int i = 0; i < rodDurabilities.Count; i++)
+            EnsureIndices();
+            if (!string.IsNullOrEmpty(rodId) && _rodDurabilityIndex.TryGetValue(rodId, out RodDurabilityEntry entry))
             {
-                if (rodDurabilities[i].rodId == rodId) return rodDurabilities[i].durability;
+                return entry.durability;
             }
             RodData rod = GameCatalog.GetRod(rodId);
             return rod.durabilidadMax > 0f ? rod.durabilidadMax : 100f;
@@ -248,41 +323,42 @@ namespace NightCast.Core
 
         public void SetRodDurability(string rodId, float value)
         {
+            EnsureIndices();
             RodData rod = GameCatalog.GetRod(rodId);
             float maxD = rod.durabilidadMax > 0f ? rod.durabilidadMax : 100f;
-            float clamped = Mathf.Clamp(value, 0f, maxD);
-            for (int i = 0; i < rodDurabilities.Count; i++)
+            float clamped = CoreMath.Clamp(value, 0f, maxD);
+            if (_rodDurabilityIndex.TryGetValue(rodId, out RodDurabilityEntry existing))
             {
-                if (rodDurabilities[i].rodId == rodId)
-                {
-                    rodDurabilities[i].durability = clamped;
-                    return;
-                }
+                existing.durability = clamped;
+                return;
             }
-            rodDurabilities.Add(new RodDurabilityEntry { rodId = rodId, durability = clamped });
+            var created = new RodDurabilityEntry { rodId = rodId, durability = clamped };
+            rodDurabilities.Add(created);
+            _rodDurabilityIndex[rodId] = created;
         }
 
         public int GetBaitStock(string baitId)
         {
-            for (int i = 0; i < baitStocks.Count; i++)
+            EnsureIndices();
+            if (!string.IsNullOrEmpty(baitId) && _baitStockIndex.TryGetValue(baitId, out BaitStockEntry entry))
             {
-                if (baitStocks[i].baitId == baitId) return baitStocks[i].count;
+                return entry.count;
             }
             return 0;
         }
 
         public void SetBaitStock(string baitId, int count)
         {
-            int clamped = Mathf.Max(0, count);
-            for (int i = 0; i < baitStocks.Count; i++)
+            EnsureIndices();
+            int clamped = CoreMath.Max(0, count);
+            if (_baitStockIndex.TryGetValue(baitId, out BaitStockEntry existing))
             {
-                if (baitStocks[i].baitId == baitId)
-                {
-                    baitStocks[i].count = clamped;
-                    return;
-                }
+                existing.count = clamped;
+                return;
             }
-            baitStocks.Add(new BaitStockEntry { baitId = baitId, count = clamped });
+            var created = new BaitStockEntry { baitId = baitId, count = clamped };
+            baitStocks.Add(created);
+            _baitStockIndex[baitId] = created;
         }
 
         public void AddBaitStock(string baitId, int delta)
@@ -292,12 +368,14 @@ namespace NightCast.Core
 
         public CatchRecord GetOrCreateRecord(string speciesId)
         {
-            for (int i = 0; i < catchRecords.Count; i++)
+            EnsureIndices();
+            if (_catchRecordIndex.TryGetValue(speciesId, out CatchRecord existing))
             {
-                if (catchRecords[i].speciesId == speciesId) return catchRecords[i];
+                return existing;
             }
             var rec = new CatchRecord { speciesId = speciesId, count = 0, maxWeight = 0f, discovered = false };
             catchRecords.Add(rec);
+            _catchRecordIndex[speciesId] = rec;
             return rec;
         }
 
@@ -318,6 +396,15 @@ namespace NightCast.Core
         public ReelData GetEquippedReel() => GameCatalog.GetReel(equippedReelId);
         public LineData GetEquippedLine() => GameCatalog.GetLine(equippedLineId);
         public BaitData GetEquippedBait() => GameCatalog.GetBait(equippedBaitId);
+
+        public EquippedLoadout GetEquippedLoadout()
+        {
+            return new EquippedLoadout(
+                GetEquippedRodWithDurability(),
+                GetEquippedReel(),
+                GetEquippedLine(),
+                GetEquippedBait());
+        }
     }
 
     public static class GameCatalog
@@ -330,10 +417,10 @@ namespace NightCast.Core
                 nombre = "Caña Telescópica Básica",
                 modalidadOptima = FishingModality.Surfcasting,
                 accionPotencia = 56f,
-                elasticidad = 22f,
+                elasticidad = 12f,
                 durabilidadMax = 100f,
                 durabilidadActual = 100f,
-                costeReparacion = 12f,
+                costeReparacion = 19f,
                 precio = 0,
                 spriteName = "Art/rod_basica",
                 descripcion = "Caña familiar de iniciación. Reparación muy barata, ideal para farmear en la playa."
@@ -344,25 +431,25 @@ namespace NightCast.Core
                 nombre = "Caña Eging Especialista",
                 modalidadOptima = FishingModality.Eging,
                 accionPotencia = 72f,
-                elasticidad = 30f,
+                elasticidad = 16f,
                 durabilidadMax = 110f,
                 durabilidadActual = 110f,
-                costeReparacion = 28f,
-                precio = 140,
+                costeReparacion = 45f,
+                precio = 180,
                 spriteName = "Art/rod_eging",
                 descripcion = "Puntera ultrasensible y gran elasticidad para evitar desgarrar los tentáculos en el espigón."
             },
             new RodData
             {
                 id = "rod_carbono",
-                nombre = "Caña Carbono Spinning",
+                nombre = "Daiwa Caldia Seabass (Carbono)",
                 modalidadOptima = FishingModality.Spinning,
                 accionPotencia = 108f,
-                elasticidad = 15f,
+                elasticidad = 8f,
                 durabilidadMax = 100f,
                 durabilidadActual = 100f,
-                costeReparacion = 70f,
-                precio = 320,
+                costeReparacion = 112f,
+                precio = 400,
                 spriteName = "Art/rod_carbono",
                 descripcion = "Alto módulo de carbono para depredadores en acantilados. ¡Reparación muy costosa!"
             },
@@ -372,11 +459,11 @@ namespace NightCast.Core
                 nombre = "Caña Jigging / Kayak Heavy",
                 modalidadOptima = FishingModality.Kayak,
                 accionPotencia = 160f,
-                elasticidad = 20f,
+                elasticidad = 11f,
                 durabilidadMax = 140f,
                 durabilidadActual = 140f,
-                costeReparacion = 105f,
-                precio = 680,
+                costeReparacion = 168f,
+                precio = 850,
                 spriteName = "Art/rod_kayak",
                 descripcion = "Diseñada para aguantar las embestidas brutales de los grandes pelágicos en alta mar."
             }
@@ -401,22 +488,22 @@ namespace NightCast.Core
                 id = "reel_surf",
                 nombre = "Carrete Surfcasting Gran Bobina",
                 frenoMaximoMult = 1.15f,
-                suavidad = 4f,
+                suavidad = 2f,
                 velocidadRecogida = 10.8f,
                 capacidadHilo = 175f,
-                precio = 110,
+                precio = 140,
                 spriteName = "Art/reel_surf",
                 descripcion = "Bobina ancha de gran capacidad y freno progresivo para lances largos."
             },
             new ReelData
             {
                 id = "reel_spinning",
-                nombre = "Carrete Ligero y Preciso",
+                nombre = "Daiwa Fuego LT (Spinning)",
                 frenoMaximoMult = 1.28f,
-                suavidad = 8f,
+                suavidad = 4f,
                 velocidadRecogida = 13.5f,
                 capacidadHilo = 190f,
-                precio = 260,
+                precio = 330,
                 spriteName = "Art/reel_spinning",
                 descripcion = "Recogida veloz y freno de precisión para depredadores de acantilado."
             },
@@ -425,10 +512,10 @@ namespace NightCast.Core
                 id = "reel_heavy",
                 nombre = "Carrete Multiplicador Alta Mar",
                 frenoMaximoMult = 1.50f,
-                suavidad = 13f,
+                suavidad = 7f,
                 velocidadRecogida = 16.0f,
                 capacidadHilo = 260f,
-                precio = 540,
+                precio = 680,
                 spriteName = "Art/reel_heavy",
                 descripcion = "Multiplicador de tambor giratorio capaz de frenar al mismísimo Atún Rojo Gigante."
             }
@@ -441,7 +528,7 @@ namespace NightCast.Core
                 id = "line_mono",
                 nombre = "Monofilamento",
                 tipo = LineType.Monofilamento,
-                elasticidadBonus = 8f,
+                elasticidadBonus = 4f,
                 resistenciaMult = 1.0f,
                 resistenciaRoce = 0.05f,
                 bonusPicada = 0f,
@@ -454,11 +541,11 @@ namespace NightCast.Core
                 id = "line_pe",
                 nombre = "Trenzado PE",
                 tipo = LineType.TrenzadoPE,
-                elasticidadBonus = -4f,
+                elasticidadBonus = -2f,
                 resistenciaMult = 1.35f,
                 resistenciaRoce = 0.25f,
                 bonusPicada = 0.05f,
-                precio = 150,
+                precio = 190,
                 spriteName = "Art/line_pe",
                 descripcion = "Alta resistencia sin elasticidad: aguanta tensiones extremas y transmite cada toque."
             },
@@ -467,11 +554,11 @@ namespace NightCast.Core
                 id = "line_fluoro",
                 nombre = "Bajo de Fluorocarbono",
                 tipo = LineType.Fluorocarbono,
-                elasticidadBonus = 4f,
+                elasticidadBonus = 2f,
                 resistenciaMult = 1.22f,
                 resistenciaRoce = 0.82f,
                 bonusPicada = 0.22f,
-                precio = 240,
+                precio = 300,
                 spriteName = "Art/line_fluoro",
                 descripcion = "Invisible bajo el agua y altamente resistente al roce con rocas afiladas."
             }
@@ -484,7 +571,7 @@ namespace NightCast.Core
                 id = "bait_tita",
                 nombre = "Tita",
                 modalidadCompatible = FishingModality.Surfcasting,
-                precio = 6,
+                precio = 9,
                 cantidadPack = 5,
                 esConsumible = true,
                 esArtificial = false,
@@ -496,7 +583,7 @@ namespace NightCast.Core
                 id = "bait_gambon",
                 nombre = "Gambón con Licra",
                 modalidadCompatible = FishingModality.Surfcasting,
-                precio = 14,
+                precio = 20,
                 cantidadPack = 5,
                 esConsumible = true,
                 esArtificial = false,
@@ -508,7 +595,7 @@ namespace NightCast.Core
                 id = "bait_pajarito",
                 nombre = "Pajarito Eging",
                 modalidadCompatible = FishingModality.Eging,
-                precio = 24,
+                precio = 34,
                 cantidadPack = 2,
                 esConsumible = false,
                 esArtificial = true,
@@ -520,7 +607,7 @@ namespace NightCast.Core
                 id = "bait_minnow",
                 nombre = "Minnow / Paseante",
                 modalidadCompatible = FishingModality.Spinning,
-                precio = 42,
+                precio = 56,
                 cantidadPack = 2,
                 esConsumible = false,
                 esArtificial = true,
@@ -532,7 +619,7 @@ namespace NightCast.Core
                 id = "bait_jig",
                 nombre = "Metal Jig",
                 modalidadCompatible = FishingModality.Kayak,
-                precio = 68,
+                precio = 88,
                 cantidadPack = 2,
                 esConsumible = false,
                 esArtificial = true,
@@ -548,7 +635,7 @@ namespace NightCast.Core
                 id = "lic_espigon",
                 nombre = "Licencia del Espigón (N2)",
                 location = FishingLocation.Espigon,
-                precio = 110,
+                precio = 140,
                 reyRequeridoId = "boss_sargo",
                 reyRequeridoNombre = "El Gran Sargo Real",
                 descripcion = "Permiso nocturno para pescar cefalópodos a Eging desde los bloques del puerto."
@@ -558,7 +645,7 @@ namespace NightCast.Core
                 id = "lic_acantilados",
                 nombre = "Licencia Acantilados (N3)",
                 location = FishingLocation.Acantilados,
-                precio = 280,
+                precio = 360,
                 reyRequeridoId = "boss_calamar",
                 reyRequeridoNombre = "El Calamar Fantasma",
                 descripcion = "Acceso a la costa escarpada de Spinning donde acechan grandes depredadores."
@@ -568,7 +655,7 @@ namespace NightCast.Core
                 id = "lic_altamar",
                 nombre = "Licencia Alta Mar y Kayak (N4)",
                 location = FishingLocation.AltaMar,
-                precio = 580,
+                precio = 720,
                 reyRequeridoId = "boss_llampuga",
                 reyRequeridoNombre = "La Llampuga Dorada",
                 descripcion = "Permiso de embarcación en mar abierto con sonda electrónica y kayak equipado."
@@ -581,28 +668,28 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_mabre", nombre = "Mabre (Herrera)", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 0.35f, pesoMax = 1.15f, fuerzaBase = 22f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 0.35f, pesoMax = 1.15f, fuerzaBase = 25f, precioBase = 14, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 0.8f, ceboPreferidoId = "bait_tita", spriteName = "Art/fish_mabre",
                 lore = "Habitual en playas de arena fina al anochecer. Ideal para encadenar rachas rápidas."
             },
             new FishSpecies
             {
                 id = "fish_dorada", nombre = "Dorada", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 0.7f, pesoMax = 2.5f, fuerzaBase = 32f, precioBase = 22, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
+                pesoMin = 0.7f, pesoMax = 2.5f, fuerzaBase = 36f, precioBase = 20, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
                 agresividad = 1.0f, ceboPreferidoId = "bait_tita", spriteName = "Art/fish_dorada",
                 lore = "Reina plateada de la orilla mediterránea. Desconfiada: tantea la tita antes de clavar."
             },
             new FishSpecies
             {
                 id = "fish_sargo", nombre = "Sargo", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 0.8f, pesoMax = 2.3f, fuerzaBase = 38f, precioBase = 24, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
+                pesoMin = 0.8f, pesoMax = 2.3f, fuerzaBase = 43f, precioBase = 22, esJefe = false, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
                 agresividad = 1.15f, ceboPreferidoId = "bait_gambon", spriteName = "Art/fish_sargo",
                 lore = "Luchador tenaz de lomo plateado que adora el gambón con licra."
             },
             new FishSpecies
             {
                 id = "boss_sargo", nombre = "El Gran Sargo Real", location = FishingLocation.Playa, modalidad = FishingModality.Surfcasting,
-                pesoMin = 3.2f, pesoMax = 5.8f, fuerzaBase = 68f, precioBase = 38, esJefe = true, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
+                pesoMin = 3.2f, pesoMax = 5.8f, fuerzaBase = 76f, precioBase = 34, esJefe = true, esCefalopodo = false, esDesconfiado = true, saltaAgua = false,
                 agresividad = 1.45f, ceboPreferidoId = "bait_gambon", spriteName = "Art/boss_sargo",
                 lore = "REY DE LA PLAYA. Viejo sargo lleno de cicatrices y anzuelos rotos. Sus tirones secos al fondo parten líneas finas."
             },
@@ -611,21 +698,21 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_sepia", nombre = "Sepia", location = FishingLocation.Espigon, modalidad = FishingModality.Eging,
-                pesoMin = 0.6f, pesoMax = 1.9f, fuerzaBase = 36f, precioBase = 32, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 0.6f, pesoMax = 1.9f, fuerzaBase = 44f, precioBase = 21, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
                 agresividad = 0.9f, ceboPreferidoId = "bait_pajarito", spriteName = "Art/fish_sepia",
                 lore = "Se pega al fondo cerca de los bloques. Peso muerto constante y chorros de tinta."
             },
             new FishSpecies
             {
                 id = "fish_calamar", nombre = "Calamar Común", location = FishingLocation.Espigon, modalidad = FishingModality.Eging,
-                pesoMin = 0.7f, pesoMax = 2.4f, fuerzaBase = 44f, precioBase = 38, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 0.7f, pesoMax = 2.4f, fuerzaBase = 54f, precioBase = 25, esJefe = false, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.15f, ceboPreferidoId = "bait_pajarito", spriteName = "Art/fish_calamar",
                 lore = "Cazador nocturno atraído por las farolas. ¡Si tiras demasiado fuerte desgarras sus tentáculos!"
             },
             new FishSpecies
             {
                 id = "boss_calamar", nombre = "El Calamar Fantasma", location = FishingLocation.Espigon, modalidad = FishingModality.Eging,
-                pesoMin = 3.0f, pesoMax = 6.2f, fuerzaBase = 78f, precioBase = 62, esJefe = true, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 3.0f, pesoMax = 6.2f, fuerzaBase = 95f, precioBase = 40, esJefe = true, esCefalopodo = true, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.5f, ceboPreferidoId = "bait_pajarito", spriteName = "Art/boss_calamar",
                 lore = "REY DEL ESPIGÓN. Cefalópodo bioluminiscente gigante. Exige tensión milimétrica ante sus chorros propulsivos."
             },
@@ -634,28 +721,28 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_lubina", nombre = "Lubina", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 1.4f, pesoMax = 4.6f, fuerzaBase = 58f, precioBase = 34, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 1.4f, pesoMax = 4.6f, fuerzaBase = 80f, precioBase = 15, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.25f, ceboPreferidoId = "bait_minnow", spriteName = "Art/fish_lubina",
                 lore = "Acecha en la espuma blanca de las rocas. Ataque eléctrico sobre paseantes en movimiento."
             },
             new FishSpecies
             {
                 id = "fish_anjova", nombre = "Anjova", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 2.2f, pesoMax = 6.4f, fuerzaBase = 74f, precioBase = 36, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
+                pesoMin = 2.2f, pesoMax = 6.4f, fuerzaBase = 102f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
                 agresividad = 1.45f, ceboPreferidoId = "bait_minnow", spriteName = "Art/fish_anjova",
                 lore = "Depredador feroz de mandíbula afilada que da cabeceos salvajes buscando rozar la roca."
             },
             new FishSpecies
             {
                 id = "fish_palometon", nombre = "Palometón", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 3.8f, pesoMax = 10.5f, fuerzaBase = 92f, precioBase = 35, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 3.8f, pesoMax = 10.5f, fuerzaBase = 127f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.55f, ceboPreferidoId = "bait_minnow", spriteName = "Art/fish_palometon",
                 lore = "Coloso costero de carreras interminables. Puede emboscar a presas menores durante el combate."
             },
             new FishSpecies
             {
                 id = "boss_llampuga", nombre = "La Llampuga Dorada", location = FishingLocation.Acantilados, modalidad = FishingModality.Spinning,
-                pesoMin = 5.5f, pesoMax = 12.5f, fuerzaBase = 112f, precioBase = 55, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
+                pesoMin = 5.5f, pesoMax = 12.5f, fuerzaBase = 155f, precioBase = 25, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = true,
                 agresividad = 1.75f, ceboPreferidoId = "bait_minnow", spriteName = "Art/boss_llampuga",
                 lore = "REINA DE LOS ACANTILADOS. Hiperactiva y acrobática: salta fuera del agua provocando caídas y picos brutales de tensión."
             },
@@ -664,73 +751,124 @@ namespace NightCast.Core
             new FishSpecies
             {
                 id = "fish_bacoreta", nombre = "Bacoreta", location = FishingLocation.AltaMar, modalidad = FishingModality.Kayak,
-                pesoMin = 3.5f, pesoMax = 8.5f, fuerzaBase = 98f, precioBase = 38, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 3.5f, pesoMax = 8.5f, fuerzaBase = 145f, precioBase = 16, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.45f, ceboPreferidoId = "bait_jig", spriteName = "Art/fish_bacoreta",
                 lore = "Torpedo pelágico que patrulla en bancos detectables por la sonda del kayak."
             },
             new FishSpecies
             {
                 id = "fish_serviola", nombre = "Serviola (Pez Limón)", location = FishingLocation.AltaMar, modalidad = FishingModality.Kayak,
-                pesoMin = 6.5f, pesoMax = 18.0f, fuerzaBase = 128f, precioBase = 32, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 6.5f, pesoMax = 18.0f, fuerzaBase = 190f, precioBase = 13, esJefe = false, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 1.65f, ceboPreferidoId = "bait_jig", spriteName = "Art/fish_serviola",
                 lore = "Potente cazador de profundidades capaz de escorar el kayak con sus arrancadas laterales."
             },
             new FishSpecies
             {
                 id = "boss_atun", nombre = "El Coloso del Abismo", location = FishingLocation.AltaMar, modalidad = FishingModality.Kayak,
-                pesoMin = 48.0f, pesoMax = 96.0f, fuerzaBase = 168f, precioBase = 26, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
+                pesoMin = 48.0f, pesoMax = 96.0f, fuerzaBase = 248f, precioBase = 11, esJefe = true, esCefalopodo = false, esDesconfiado = false, saltaAgua = false,
                 agresividad = 2.0f, ceboPreferidoId = "bait_jig", spriteName = "Art/boss_atun",
                 lore = "REY DE ALTA MAR — ATÚN ROJO GIGANTE. Bestia legendaria de las noches de tormenta. Arrastra el kayak y lleva cualquier equipo al límite."
             }
         };
 
+        private static readonly Dictionary<string, RodData> _rodById;
+        private static readonly Dictionary<string, ReelData> _reelById;
+        private static readonly Dictionary<string, LineData> _lineById;
+        private static readonly Dictionary<string, BaitData> _baitById;
+        private static readonly Dictionary<string, FishSpecies> _speciesById;
+        private static readonly Dictionary<FishingLocation, FishSpecies> _bossByLocation;
+        private static readonly Dictionary<FishingLocation, FishSpecies[]> _commonByLocation;
+
+        static GameCatalog()
+        {
+            _rodById = new Dictionary<string, RodData>(Rods.Length);
+            for (int i = 0; i < Rods.Length; i++) _rodById[Rods[i].id] = Rods[i];
+
+            _reelById = new Dictionary<string, ReelData>(Reels.Length);
+            for (int i = 0; i < Reels.Length; i++) _reelById[Reels[i].id] = Reels[i];
+
+            _lineById = new Dictionary<string, LineData>(Lines.Length);
+            for (int i = 0; i < Lines.Length; i++) _lineById[Lines[i].id] = Lines[i];
+
+            _baitById = new Dictionary<string, BaitData>(Baits.Length);
+            for (int i = 0; i < Baits.Length; i++) _baitById[Baits[i].id] = Baits[i];
+
+            _speciesById = new Dictionary<string, FishSpecies>(Species.Length);
+            _bossByLocation = new Dictionary<FishingLocation, FishSpecies>(4);
+            var tempCommon = new Dictionary<FishingLocation, List<FishSpecies>>(4);
+
+            for (int i = 0; i < Species.Length; i++)
+            {
+                var sp = Species[i];
+                _speciesById[sp.id] = sp;
+                if (sp.esJefe)
+                {
+                    _bossByLocation[sp.location] = sp;
+                }
+                else
+                {
+                    if (!tempCommon.TryGetValue(sp.location, out var list))
+                    {
+                        list = new List<FishSpecies>(4);
+                        tempCommon[sp.location] = list;
+                    }
+                    list.Add(sp);
+                }
+            }
+
+            _commonByLocation = new Dictionary<FishingLocation, FishSpecies[]>(tempCommon.Count);
+            foreach (var kv in tempCommon)
+            {
+                _commonByLocation[kv.Key] = kv.Value.ToArray();
+            }
+        }
+
         public static RodData GetRod(string id)
         {
-            for (int i = 0; i < Rods.Length; i++) if (Rods[i].id == id) return Rods[i];
+            if (!string.IsNullOrEmpty(id) && _rodById.TryGetValue(id, out RodData r)) return r;
             return Rods[0];
         }
 
         public static ReelData GetReel(string id)
         {
-            for (int i = 0; i < Reels.Length; i++) if (Reels[i].id == id) return Reels[i];
+            if (!string.IsNullOrEmpty(id) && _reelById.TryGetValue(id, out ReelData r)) return r;
             return Reels[0];
         }
 
         public static LineData GetLine(string id)
         {
-            for (int i = 0; i < Lines.Length; i++) if (Lines[i].id == id) return Lines[i];
+            if (!string.IsNullOrEmpty(id) && _lineById.TryGetValue(id, out LineData l)) return l;
             return Lines[0];
         }
 
         public static BaitData GetBait(string id)
         {
-            for (int i = 0; i < Baits.Length; i++) if (Baits[i].id == id) return Baits[i];
+            if (!string.IsNullOrEmpty(id) && _baitById.TryGetValue(id, out BaitData b)) return b;
             return Baits[0];
         }
 
         public static FishSpecies GetSpecies(string id)
         {
-            for (int i = 0; i < Species.Length; i++) if (Species[i].id == id) return Species[i];
+            if (!string.IsNullOrEmpty(id) && _speciesById.TryGetValue(id, out FishSpecies s)) return s;
             return Species[0];
         }
 
         public static FishSpecies GetBossForLocation(FishingLocation loc)
         {
-            for (int i = 0; i < Species.Length; i++)
-            {
-                if (Species[i].location == loc && Species[i].esJefe) return Species[i];
-            }
+            if (_bossByLocation.TryGetValue(loc, out FishSpecies boss)) return boss;
             return Species[3];
+        }
+
+        public static FishSpecies[] GetCommonSpeciesArrayForLocation(FishingLocation loc)
+        {
+            if (_commonByLocation.TryGetValue(loc, out FishSpecies[] arr)) return arr;
+            return Array.Empty<FishSpecies>();
         }
 
         public static List<FishSpecies> GetCommonSpeciesForLocation(FishingLocation loc)
         {
-            var list = new List<FishSpecies>();
-            for (int i = 0; i < Species.Length; i++)
-            {
-                if (Species[i].location == loc && !Species[i].esJefe) list.Add(Species[i]);
-            }
-            return list;
+            var arr = GetCommonSpeciesArrayForLocation(loc);
+            return new List<FishSpecies>(arr);
         }
 
         public static FishingModality GetModalityForLocation(FishingLocation loc)

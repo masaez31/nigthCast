@@ -3,7 +3,9 @@ using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using NightCast.Core;
+using NightCast.Core.Events;
 using NightCast.Runtime;
+using NightCast.Runtime.Fishing;
 
 public static class SetupHelper
 {
@@ -11,6 +13,7 @@ public static class SetupHelper
     public static void SetupAndPlay()
     {
         EnsureBootstrapperInScene();
+        EnsureSceneInBuildSettings("Assets/scene1.unity");
         EditorSceneManager.SaveOpenScenes();
         EditorApplication.isPlaying = true;
     }
@@ -23,9 +26,10 @@ public static class SetupHelper
     {
         Debug.Log("[NightCast Verify] Iniciando verificacion integral del proyecto...");
 
-        // 1. Abrir scene1.unity y verificar Zero-Inspector Wiring
+        // 1. Abrir scene1.unity, registrar en Build Settings y verificar Zero-Inspector Wiring
         var scene = EditorSceneManager.OpenScene("Assets/scene1.unity", OpenSceneMode.Single);
         EnsureBootstrapperInScene();
+        EnsureSceneInBuildSettings("Assets/scene1.unity");
         EditorSceneManager.SaveScene(scene);
 
         // 2. Verificar que todos los sprites del catalogo y escenarios existen en Resources/Art/
@@ -59,7 +63,8 @@ public static class SetupHelper
             "Audio/sfx_boss_fanfare", "Audio/sfx_line_snap", "Audio/sfx_rod_break",
             "Audio/sfx_cut_line", "Audio/sfx_sonar_ping", "Audio/sfx_coin_shop",
             "Audio/sfx_splash_jump",
-            "Audio/voice_prologue", "Audio/voice_mateo_intro", "Audio/voice_mateo_broken",
+            "Audio/voice_prologue", "Audio/voice_prologue_2", "Audio/voice_prologue_3",
+            "Audio/voice_mateo_intro", "Audio/voice_mateo_broken",
             "Audio/voice_mateo_level2", "Audio/voice_mateo_level3", "Audio/voice_mateo_level4",
             "Audio/voice_mateo_epilogue"
         };
@@ -73,18 +78,67 @@ public static class SetupHelper
             }
         }
 
-        // 4. Smoke test de Core (Fisicas, IA, Economia y Desbloqueos)
+        // 4. Smoke tests de Core (Fisicas, FSM IA, Estrategias, EventBus, Sonda y Economia)
+        var rng = new SystemRandomProvider(7);
         var player = PlayerState.CreateDefault();
         var eco = new EconomyService();
         var phys = new FishingPhysics();
         float t = phys.CalculateTension(40f, 0.5f, 20f, 22f);
         if (Mathf.Abs(t - 18f) > 0.01f) Debug.LogError("[NightCast Verify] Tension formula mismatch: " + t);
 
+        // Proteccion dt clamp ante picos de frame
+        var spikeState = phys.EvaluateTension(200f, 200f, 100f, 0.5f, false, false, 5.0f);
+        if (spikeState == FishingPhysics.TensionState.LineBroken)
+        {
+            Debug.LogError("[NightCast Verify] dt clamp check failed.");
+        }
+
+        // FishAI modular + ForceBite
+        var ai = new FishAI(GameCatalog.GetSpecies("fish_dorada"), WeatherType.Despejado, 0f, false, 0f, false, rng);
+        ai.ForceBite();
+        if (ai.CurrentState != FishAI.FSMState.Bite || !ai.TryHook(out _))
+        {
+            Debug.LogError("[NightCast Verify] FishAI ForceBite/TryHook failed.");
+        }
+
+        // EventBus registro/desuscripcion
+        int evtCount = 0;
+        var binding = new EventBinding<PlaySfxEvent>(_ => evtCount++);
+        EventBus<PlaySfxEvent>.Register(binding);
+        EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_cast", 1f, 1f));
+        EventBus<PlaySfxEvent>.Deregister(binding);
+        EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_cast", 1f, 1f));
+        if (evtCount != 1) Debug.LogError("[NightCast Verify] EventBus register/deregister failed.");
+
+        // SonarController
+        var sonar = new SonarController();
+        sonar.ResetForSession();
+        if (!sonar.TryFindMarkUnderKayak(410f, out bool isBossMark) || !isBossMark)
+        {
+            Debug.LogError("[NightCast Verify] SonarController boss hit check failed.");
+        }
+
         var stats = new NightSessionStats();
         var res = eco.SellCapture(player, GameCatalog.GetSpecies("boss_sargo"), 4.2f, stats);
         if (res.moneyEarned <= 0 || !player.defeatedBossIds.Contains("boss_sargo"))
         {
             Debug.LogError("[NightCast Verify] Economy/Boss kill test failed.");
+        }
+
+        // Anti-softlock economico + objetivo dinamico
+        var brokePlayer = PlayerState.CreateDefault();
+        brokePlayer.dinero = 0;
+        brokePlayer.SetRodDurability("rod_basica", 0f);
+        brokePlayer.SetBaitStock("bait_tita", 0);
+        brokePlayer.SetBaitStock("bait_gambon", 0);
+        if (!eco.NeedsEmergencyAid(brokePlayer, out _) || !eco.ApplyEmergencyAid(brokePlayer, out _) ||
+            brokePlayer.GetRodDurability("rod_basica") < 99f || brokePlayer.GetBaitStock("bait_tita") < 5)
+        {
+            Debug.LogError("[NightCast Verify] Anti-softlock aid test failed.");
+        }
+        if (string.IsNullOrEmpty(eco.GetNextObjectiveText(player)))
+        {
+            Debug.LogError("[NightCast Verify] Objective text empty.");
         }
 
         // 5. Instanciar temporalmente GameBootstrapper para validar Zero-Inspector UI sin excepciones
@@ -113,6 +167,28 @@ public static class SetupHelper
             go.AddComponent<GameBootstrapper>();
             Debug.Log("[NightCast Verify] Created GameBootstrapper object in scene1.");
         }
+    }
+
+    private static void EnsureSceneInBuildSettings(string scenePath)
+    {
+        var scenes = EditorBuildSettings.scenes;
+        for (int i = 0; i < scenes.Length; i++)
+        {
+            if (scenes[i].path == scenePath)
+            {
+                if (!scenes[i].enabled)
+                {
+                    scenes[i].enabled = true;
+                    EditorBuildSettings.scenes = scenes;
+                }
+                return;
+            }
+        }
+        var updated = new EditorBuildSettingsScene[scenes.Length + 1];
+        for (int i = 0; i < scenes.Length; i++) updated[i] = scenes[i];
+        updated[scenes.Length] = new EditorBuildSettingsScene(scenePath, true);
+        EditorBuildSettings.scenes = updated;
+        Debug.Log("[NightCast Verify] Registered scene in EditorBuildSettings: " + scenePath);
     }
 }
 #endif
