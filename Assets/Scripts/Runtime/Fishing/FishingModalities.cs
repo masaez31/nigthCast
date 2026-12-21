@@ -123,7 +123,9 @@ namespace NightCast.Runtime.Fishing
         {
             float norm = Mathf.Clamp01(fishDistance / 105f);
             Vector2 farTarget = GetCastWaterTarget(castDistance, kayakX);
-            Vector2 nearShore = (Location == FishingLocation.Playa) ? new Vector2(-120f, -68f) : new Vector2(-95f, -195f);
+            Vector2 nearShore = Location == FishingLocation.Playa
+                ? new Vector2(-120f, -68f)
+                : (Location == FishingLocation.Acantilados ? new Vector2(-150f, -185f) : new Vector2(-95f, -195f));
             return Vector2.Lerp(nearShore, farTarget, norm) + new Vector2(0f, Mathf.Sin(timeNow * 7.5f) * 10f);
         }
 
@@ -234,7 +236,7 @@ namespace NightCast.Runtime.Fishing
             return new Vector2(Mathf.Lerp(-120f, -740f, castNorm), Mathf.Lerp(-180f, -65f, castNorm));
         }
 
-        public override Vector2 GetPlayerPosition() => new Vector2(455f, -315f);
+        public override Vector2 GetPlayerPosition() => new Vector2(695f, -260f);
         public override float GetLureVisualSinkOffset(float lureDepth) => -lureDepth * 140f;
     }
 

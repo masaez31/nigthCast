@@ -101,7 +101,9 @@ namespace NightCast.Runtime
         private RectTransform _sonarPanel;
         private RectTransform _sonarGrid;
         private RectTransform _sonarSweepNeedle;
+        private Image _sonarCenterDotImage;
         private Text _sonarHintText;
+        private int _hudLastSonarLockState = -1;
         private readonly SonarBlipSlot[] _sonarBlipPool = new SonarBlipSlot[SonarBlipPoolSize];
 
         // Dirty-checking cache (evita alocaciones de string en UpdateFishingHUD)
@@ -159,7 +161,7 @@ namespace NightCast.Runtime
             _lureIndicatorRect.TryGetComponent(out _lureIndicatorImage);
             _lureIndicatorRect.gameObject.SetActive(false);
 
-            _fishVisualRect = UIHelper.CreateCenteredSprite("FishVisual", stageRoot, UIHelper.LoadSprite("Art/fish_dorada", true), new Vector2(150, 88), new Vector2(0.5f, 0.5f));
+            _fishVisualRect = UIHelper.CreateCenteredSprite("FishVisual", stageRoot, UIHelper.LoadSprite("Art/fish_dorada", true), new Vector2(180, 130), new Vector2(0.5f, 0.5f));
             _fishVisualRect.TryGetComponent(out _fishVisualImage);
             _fishVisualRect.gameObject.SetActive(false);
 
@@ -395,8 +397,8 @@ namespace NightCast.Runtime
                 _sonarBlipPool[i] = new SonarBlipSlot { Rect = blip, Image = blipImg };
             }
 
-            RectTransform centerDot = UIHelper.CreateCenteredSprite("KayakDot", _sonarPanel, circleSp, new Vector2(14, 14), new Vector2(0.5f, 0.5f));
-            if (centerDot.TryGetComponent(out Image cdImg)) cdImg.color = new Color(1f, 0.95f, 0.35f, 1f);
+            RectTransform centerDot = UIHelper.CreateCenteredSprite("KayakDot", _sonarPanel, circleSp, new Vector2(15, 15), new Vector2(0.5f, 0.5f));
+            if (centerDot.TryGetComponent(out _sonarCenterDotImage)) _sonarCenterDotImage.color = new Color(1f, 0.95f, 0.35f, 1f);
 
             Text sonarLbl = UIHelper.CreateText("SonarLbl", _sonarPanel, "SONDA [A/D]", _font, 17, new Vector2(0, 152), new Vector2(200, 26), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             sonarLbl.color = new Color(0.45f, 1f, 0.58f);
@@ -435,6 +437,7 @@ namespace NightCast.Runtime
             _hudLastDistanceInt = -1;
             _hudLastBrakePct = -1;
             _hudLastKayakWarnState = -1;
+            _hudLastSonarLockState = -1;
         }
 
         // =====================================================================
@@ -765,10 +768,26 @@ namespace NightCast.Runtime
                 Vector2 fishPos = _fishingSession.GetFishPosition(Time.time);
                 fishPos.y += fish.JumpHeightNormalized * 175f;
                 _fishVisualRect.anchoredPosition = fishPos;
-                _fishVisualRect.localRotation = Quaternion.Euler(0f, 0f, fish.JumpHeightNormalized * 32f * Mathf.Sign(Mathf.Sin(Time.time * 5f)));
 
-                float baseScale = fish.Species.esJefe ? 1.55f : 1.0f;
-                _fishVisualRect.localScale = Vector3.one * baseScale;
+                float thrashRot;
+                float squashX = 1f;
+                if (fish.CurrentState == FishAI.FSMState.Fighting_Jump)
+                {
+                    thrashRot = fish.JumpHeightNormalized * 34f * Mathf.Sign(Mathf.Sin(Time.time * 5f));
+                }
+                else if (fish.CurrentState == FishAI.FSMState.Fighting_Tired)
+                {
+                    thrashRot = Mathf.Sin(Time.time * 4f) * 3f;
+                }
+                else
+                {
+                    thrashRot = Mathf.Sin(Time.time * 18f) * 7f;
+                    squashX = 1f + Mathf.Sin(Time.time * 20f) * 0.05f;
+                }
+                _fishVisualRect.localRotation = Quaternion.Euler(0f, 0f, thrashRot);
+
+                float baseScale = fish.Species.esJefe ? 1.65f : 1.05f;
+                _fishVisualRect.localScale = new Vector3(baseScale * squashX, baseScale, 1f);
                 if (_fishVisualImage != null)
                 {
                     _fishVisualImage.color = (fish.Species.id == "boss_calamar")
@@ -958,6 +977,36 @@ namespace NightCast.Runtime
 
             bool showSonarHint = state == FishingSessionState.Idle && modality.UsesSonar;
             if (_sonarHintText.gameObject.activeSelf != showSonarHint) _sonarHintText.gameObject.SetActive(showSonarHint);
+            if (showSonarHint)
+            {
+                bool locked = _fishingSession.Sonar.TryFindMarkUnderKayak(_fishingSession.KayakX, out bool isBossUnder);
+                int lockState = !locked ? 0 : (isBossUnder ? 2 : 1);
+                if (lockState != _hudLastSonarLockState)
+                {
+                    _hudLastSonarLockState = lockState;
+                    if (lockState == 2)
+                    {
+                        _sonarHintText.text = "★ ¡FIRMA COLOSAL DETECTADA BAJO EL KAYAK! ¡LANZA AHORA! ★";
+                        _sonarHintText.color = new Color(1f, 0.42f, 0.28f);
+                    }
+                    else if (lockState == 1)
+                    {
+                        _sonarHintText.text = "★ ¡BANCO DE PECES DETECTADO BAJO EL KAYAK! ¡LANZA AHORA! ★";
+                        _sonarHintText.color = new Color(0.40f, 1f, 0.62f);
+                    }
+                    else
+                    {
+                        _sonarHintText.text = "Usa [A / D] o [◄]/[►] para situar el kayak sobre una marca verde o roja de la sonda";
+                        _sonarHintText.color = new Color(0.60f, 0.90f, 0.78f);
+                    }
+                }
+                if (_sonarCenterDotImage != null)
+                {
+                    _sonarCenterDotImage.color = lockState == 2
+                        ? Color.Lerp(new Color(1f, 0.25f, 0.25f), Color.yellow, Mathf.PingPong(Time.time * 10f, 1f))
+                        : (lockState == 1 ? new Color(0.35f, 1f, 0.55f) : new Color(1f, 0.95f, 0.35f));
+                }
+            }
 
             if (state == FishingSessionState.WorkingLure)
             {

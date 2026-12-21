@@ -953,11 +953,22 @@ namespace NightCast.Runtime.UI
         {
             _statusText.text = "";
             Refresh(player);
+            if (_statusText != null && string.IsNullOrEmpty(_statusText.text) && player != null)
+            {
+                _statusText.color = player.demoUnlockAll ? new Color(1f, 0.86f, 0.35f) : new Color(0.68f, 0.92f, 1f);
+                _statusText.text = player.demoUnlockAll
+                    ? "MODO EXHIBICIÓN ACTIVO — Todas las zonas desbloqueadas libremente para demostración."
+                    : _economyService.GetNextObjectiveText(player);
+            }
         }
 
         public void SetStatusError(string message)
         {
-            if (_statusText != null) _statusText.text = message;
+            if (_statusText != null)
+            {
+                _statusText.color = new Color(1f, 0.55f, 0.45f);
+                _statusText.text = message;
+            }
         }
 
         private void ToggleDemoUnlockMode()

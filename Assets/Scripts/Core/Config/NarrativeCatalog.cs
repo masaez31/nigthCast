@@ -38,13 +38,13 @@ namespace NightCast.Core.Config
     public static class NarrativeCatalog
     {
         public const string CreditsBody =
-            "NIGHT CAST: EL CAMINO DEL PESCADOR (v1.0)\n\n" +
+            "NIGHT CAST: EL CAMINO DEL PESCADOR (v1.1)\n\n" +
             "Autoría, Diseño y Dirección: Miguel Ángel Sáez Rodríguez\n" +
             "Asignatura: Diseño y Desarrollo de Videojuegos\n" +
             "Máster Universitario en Ingeniería Informática (MUIINF — UPV)\n\n" +
-            "Motor: Unity 6 (2D Built-in Render Pipeline, C#)\n" +
-            "Arquitectura: NightCast.Core • NightCast.Runtime • NightCast.Juice\n" +
-            "Audio: Lofi Nocturno, Ambiente Marítimo, Doblaje ES y Carraca Procedural\n" +
+            "Contenido: 4 Zonas Costeras • 14 Especies • 4 Reyes de la Noche\n" +
+            "Motor: Unity 6 (2D Built-in Render Pipeline, C#) — Arquitectura Core/Runtime/Juice\n" +
+            "Audio: Lofi Nocturno, Tema de Jefe, Doblaje ES y Carraca Procedural\n" +
             "Clasificación: PEGI 3 — Apto para todas las edades";
 
         public static readonly PrologueSlideData[] PrologueSlides = new PrologueSlideData[]

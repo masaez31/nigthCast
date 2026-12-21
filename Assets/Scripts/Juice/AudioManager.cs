@@ -56,7 +56,11 @@ namespace NightCast.Juice
 
         private AudioSource _reelProceduralSource;
         private AudioClip _reelDummyClip;
-        private AudioSource _musicSource;
+        private AudioSource _musicSourceA;
+        private AudioSource _musicSourceB;
+        private int _activeMusicIndex;
+        private float _musicCrossfade = 1.0f;
+        private const float MusicCrossfadeDuration = 0.65f;
         private AudioSource _ambienceSource;
         private AudioSource[] _sfxPool;
         private int _sfxPoolCursor;
@@ -68,6 +72,7 @@ namespace NightCast.Juice
         private string _currentMusicKey = "";
         private string _currentAmbienceKey = "";
         private float _musicBaseVolume = 0.28f;
+        private float _prevMusicBaseVolume = 0.28f;
         private float _ambBaseVolume = 0.24f;
 
         // EventBus bindings
@@ -95,9 +100,12 @@ namespace NightCast.Juice
             _reelDummyClip = AudioClip.Create("ReelDummy", dummyRate, 1, dummyRate, false);
             _reelProceduralSource.clip = _reelDummyClip;
 
-            _musicSource = CreateChannel("MusicChannel", true, _musicBaseVolume);
+            _musicSourceA = CreateChannel("MusicChannelA", true, _musicBaseVolume);
+            _musicSourceB = CreateChannel("MusicChannelB", true, 0f);
+            _activeMusicIndex = 0;
+            _musicCrossfade = 1.0f;
             _ambienceSource = CreateChannel("AmbienceChannel", true, _ambBaseVolume);
-            _voiceSource = CreateChannel("VoiceChannel", false, 0.95f);
+            _voiceSource = CreateChannel("VoiceChannel", false, 1.0f);
 
             _sfxPool = new AudioSource[SfxPoolSize];
             for (int i = 0; i < SfxPoolSize; i++)
@@ -222,32 +230,59 @@ namespace NightCast.Juice
             _musicVolumeScale = Mathf.Clamp01(musicVolume);
             _sfxVolumeScale = Mathf.Clamp01(sfxVolume);
             _sfxVolMilli = Mathf.RoundToInt(_sfxVolumeScale * 10000f);
-            if (_voiceSource != null) _voiceSource.volume = 0.95f * _sfxVolumeScale;
+            if (_voiceSource != null) _voiceSource.volume = 1.0f * _sfxVolumeScale;
             UpdateProceduralSourcePlayback();
         }
 
+        private AudioSource ActiveMusicSource => _activeMusicIndex == 0 ? _musicSourceA : _musicSourceB;
+        private AudioSource InactiveMusicSource => _activeMusicIndex == 0 ? _musicSourceB : _musicSourceA;
+
         public void PlayMusic(string clipName, float volume = 0.28f)
         {
-            _musicBaseVolume = volume;
-            if (_musicSource == null) return;
-            if (_currentMusicKey == clipName && _musicSource.isPlaying) return;
-            _currentMusicKey = clipName;
+            if (_musicSourceA == null || _musicSourceB == null) return;
+            if (_currentMusicKey == clipName && ActiveMusicSource.isPlaying)
+            {
+                _musicBaseVolume = volume;
+                return;
+            }
 
+            _currentMusicKey = clipName;
             AudioClip clip = LoadCachedClip(clipName);
             if (clip == null)
             {
-                _musicSource.Stop();
+                StopMusic();
                 return;
             }
-            _musicSource.clip = clip;
-            _musicSource.volume = volume * _musicVolumeScale;
-            _musicSource.Play();
+
+            AudioSource prev = ActiveMusicSource;
+            bool hadPrevPlaying = prev.isPlaying;
+            _prevMusicBaseVolume = _musicBaseVolume;
+            _musicBaseVolume = volume;
+
+            if (hadPrevPlaying)
+            {
+                _activeMusicIndex = 1 - _activeMusicIndex;
+                AudioSource next = ActiveMusicSource;
+                next.clip = clip;
+                next.volume = 0f;
+                next.Play();
+                _musicCrossfade = 0f;
+            }
+            else
+            {
+                prev.clip = clip;
+                prev.volume = volume * _musicVolumeScale;
+                prev.Play();
+                _musicCrossfade = 1f;
+            }
         }
 
         public void StopMusic()
         {
             _currentMusicKey = "";
-            if (_musicSource != null) _musicSource.Stop();
+            _musicCrossfade = 1f;
+            if (_musicSourceA != null) _musicSourceA.Stop();
+            if (_musicSourceB != null) _musicSourceB.Stop();
         }
 
         public void PlayAmbience(string clipName, float volume = 0.24f)
@@ -314,7 +349,7 @@ namespace NightCast.Juice
 
             _activeVoiceClip = clip;
             _voiceSource.clip = clip;
-            _voiceSource.volume = 0.95f * _sfxVolumeScale;
+            _voiceSource.volume = 1.0f * _sfxVolumeScale;
             _voiceSource.Play();
         }
 
@@ -347,15 +382,35 @@ namespace NightCast.Juice
                 ReleaseVoiceClip();
             }
 
-            // Ducking suave de musica y ambiente mientras Mateo o el narrador hablan
-            float targetMusic = (voiceSpeaking ? _musicBaseVolume * 0.30f : _musicBaseVolume) * _musicVolumeScale;
-            float targetAmb = (voiceSpeaking ? _ambBaseVolume * 0.40f : _ambBaseVolume) * _musicVolumeScale;
-
+            // Ducking suave de musica y ambiente + crossfade fluido entre Lofi y Jefe
+            float duckMult = voiceSpeaking ? 0.28f : 1.0f;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
-            if (_musicSource != null)
+
+            if (_musicCrossfade < 1.0f)
             {
-                _musicSource.volume = Mathf.MoveTowards(_musicSource.volume, targetMusic, dt * 1.2f);
+                _musicCrossfade = Mathf.MoveTowards(_musicCrossfade, 1.0f, dt / MusicCrossfadeDuration);
             }
+
+            AudioSource activeMusic = ActiveMusicSource;
+            AudioSource fadingMusic = InactiveMusicSource;
+
+            if (activeMusic != null && activeMusic.isPlaying)
+            {
+                float targetActive = _musicBaseVolume * _musicVolumeScale * duckMult * _musicCrossfade;
+                activeMusic.volume = Mathf.MoveTowards(activeMusic.volume, targetActive, dt * 1.6f);
+            }
+            if (fadingMusic != null && fadingMusic.isPlaying)
+            {
+                float targetFade = _prevMusicBaseVolume * _musicVolumeScale * duckMult * (1.0f - _musicCrossfade);
+                fadingMusic.volume = targetFade;
+                if (_musicCrossfade >= 0.999f)
+                {
+                    fadingMusic.Stop();
+                    fadingMusic.volume = 0f;
+                }
+            }
+
+            float targetAmb = (voiceSpeaking ? _ambBaseVolume * 0.36f : _ambBaseVolume) * _musicVolumeScale;
             if (_ambienceSource != null)
             {
                 _ambienceSource.volume = Mathf.MoveTowards(_ambienceSource.volume, targetAmb, dt * 1.2f);

@@ -91,6 +91,7 @@ namespace NightCast.Runtime.Fishing
         private bool _bossMusicPlaying;
         private bool _loadoutDirty = true;
         private bool _isDryCast;
+        private bool _dawnWarningShown;
         private float _lastCastNorm = 0.5f;
         private float _slipWarningCooldown;
         private LureWorkState _lureState = LureWorkState.CreateInitial();
@@ -209,7 +210,12 @@ namespace NightCast.Runtime.Fishing
         public void AdjustBrake(float direction)
         {
             if (!_sessionActive || _isPaused || direction == 0f) return;
+            float prev = BrakeLevel;
             BrakeLevel = CoreMath.Clamp01(BrakeLevel + CoreMath.Sign(direction) * FishingBalanceConfig.BrakeStep);
+            if (CoreMath.Abs(BrakeLevel - prev) > 0.001f)
+            {
+                _callbacks.OnPlaySfx("sfx_jerk", 0.22f, 1.12f + BrakeLevel * 0.22f);
+            }
         }
 
         public void Tick(FishingInputFrame input, float rawDeltaTime, float timeNow)
@@ -226,6 +232,13 @@ namespace NightCast.Runtime.Fishing
             // 1. Ciclo Horario Nocturno (21:00 -> 06:00 AM)
             GameTimeHours += dt * FishingBalanceConfig.GameHoursPerSecond;
             _callbacks.OnNightCycleTintUpdated(GameTimeHours, CurrentWeather == WeatherType.LunaLlena);
+
+            if (!_dawnWarningShown && GameTimeHours >= 29.0f)
+            {
+                _dawnWarningShown = true;
+                _callbacks.OnFloatingText("05:00 AM — ¡El amanecer se acerca!", new Color(1f, 0.78f, 0.45f), new Vector2(0, 185), 34, 2.8f);
+                _callbacks.OnFishingLog("05:00 AM: falta poco para el amanecer (06:00 AM). ¡Aprovecha los últimos lances!");
+            }
 
             if (GameTimeHours >= FishingBalanceConfig.DawnEndHour && State == FishingSessionState.Idle)
             {
@@ -250,7 +263,7 @@ namespace NightCast.Runtime.Fishing
             // 4. Freno (rueda / W-S)
             if (input.BrakeDelta != 0f)
             {
-                BrakeLevel = CoreMath.Clamp01(BrakeLevel + CoreMath.Sign(input.BrakeDelta) * FishingBalanceConfig.BrakeStep);
+                AdjustBrake(input.BrakeDelta);
             }
 
             // 5. Corte de emergencia (doble confirmacion segura segun GDD: Clic Der. + C / doble toque)
@@ -513,6 +526,7 @@ namespace NightCast.Runtime.Fishing
             CurrentWeather = _modality.RollInitialWeather(_rng);
             _bossMusicPlaying = false;
             _isDryCast = false;
+            _dawnWarningShown = false;
             _slipWarningCooldown = 0f;
             GameTimeHours = FishingBalanceConfig.NightStartHour;
             IsFrenzyActive = false;
@@ -856,12 +870,18 @@ namespace NightCast.Runtime.Fishing
                 return;
             }
 
-            // Salto acrobatico
+            // Salto acrobatico (despegue y aterrizaje)
             if (_currentFish.CurrentState == FishAI.FSMState.Fighting_Jump && prevState != FishAI.FSMState.Fighting_Jump)
             {
                 _callbacks.OnPlaySfx("sfx_splash_jump", 0.85f, 1.05f);
                 _callbacks.OnSplashBurst(_callbacks.GetFishVisualAnchorPosition(), 16, null);
                 _callbacks.OnFloatingText("¡SALTO ACROBÁTICO!", new Color(1f, 0.90f, 0.30f), new Vector2(0, 120), 38, 1.4f);
+                _callbacks.OnFishingLog("¡Saltó fuera del agua! Prepárate para el tirón violento al caer...");
+            }
+            else if (prevState == FishAI.FSMState.Fighting_Jump && _currentFish.CurrentState != FishAI.FSMState.Fighting_Jump)
+            {
+                _callbacks.OnPlaySfx("sfx_splash_jump", 0.70f, 0.88f);
+                _callbacks.OnSplashBurst(_callbacks.GetFishVisualAnchorPosition(), 14, null);
             }
 
             // Emboscada Depredador-Presa (Niveles 3 y 4)

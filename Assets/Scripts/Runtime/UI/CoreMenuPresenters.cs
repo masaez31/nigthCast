@@ -343,19 +343,19 @@ namespace NightCast.Runtime.UI
             UIHelper.StyleButton(talkMateoBtn, new Color(0.24f, 0.18f, 0.06f), new Color(0.98f, 0.80f, 0.30f));
 
             Button btnMap = UIHelper.CreateButton("MapBtn", PortRoot, "MAPA DE LA COSTA\n(Salir a Pescar • Niveles 1 a 4)", _font, new Vector2(0, 125), new Vector2(560, 130), new Vector2(0.5f, 0.5f), 28);
-            btnMap.onClick.AddListener(() => onOpenMap?.Invoke());
+            btnMap.onClick.AddListener(() => { EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_coin_shop", 0.30f, 1.30f)); onOpenMap?.Invoke(); });
             UIHelper.StyleButton(btnMap, new Color(0.10f, 0.38f, 0.56f, 0.95f), new Color(0.45f, 0.94f, 1f));
 
             Button btnGarage = UIHelper.CreateButton("GarageBtn", PortRoot, "GARAJE DE APAREJOS\n(Cañas, Carretes, Líneas y Cebos)", _font, new Vector2(-380, -45), new Vector2(360, 125), new Vector2(0.5f, 0.5f), 22);
-            btnGarage.onClick.AddListener(() => onOpenGarage?.Invoke());
+            btnGarage.onClick.AddListener(() => { EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_coin_shop", 0.26f, 1.32f)); onOpenGarage?.Invoke(); });
             UIHelper.StyleButton(btnGarage, new Color(0.08f, 0.16f, 0.30f, 0.95f), new Color(0.45f, 0.82f, 1f));
 
             Button btnShop = UIHelper.CreateButton("ShopBtn", PortRoot, "LONJA Y TIENDA\n(Reparar, Equipo y Licencias)", _font, new Vector2(0, -45), new Vector2(360, 125), new Vector2(0.5f, 0.5f), 22);
-            btnShop.onClick.AddListener(() => onOpenShop?.Invoke());
+            btnShop.onClick.AddListener(() => { EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_coin_shop", 0.26f, 1.25f)); onOpenShop?.Invoke(); });
             UIHelper.StyleButton(btnShop, new Color(0.24f, 0.16f, 0.08f, 0.95f), new Color(1f, 0.78f, 0.32f));
 
             Button btnJournal = UIHelper.CreateButton("JournalBtn", PortRoot, "CUADERNO DE CAPTURAS\n(Bestiario y Reyes de la Noche)", _font, new Vector2(380, -45), new Vector2(360, 125), new Vector2(0.5f, 0.5f), 22);
-            btnJournal.onClick.AddListener(() => onOpenJournal?.Invoke());
+            btnJournal.onClick.AddListener(() => { EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_coin_shop", 0.26f, 1.36f)); onOpenJournal?.Invoke(); });
             UIHelper.StyleButton(btnJournal, new Color(0.10f, 0.24f, 0.22f, 0.95f), new Color(0.35f, 0.95f, 0.70f));
 
             _portWarningText = UIHelper.CreateText("PortWarning", PortRoot, "", _font, 23, new Vector2(0, -155), new Vector2(1120, 44), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
@@ -565,9 +565,12 @@ namespace NightCast.Runtime.UI
 
             if (stats.caughtSummary.Count == 0)
             {
-                _dawnCapturesText.text = stats.capsized
-                    ? "El vuelco del kayak arrojó el cubo al mar.\n¡Afloja el freno y contrapesa con A/D la próxima vez!"
-                    : "No se registraron capturas esta noche.\nPrueba otro cebo o ajusta el freno en el siguiente lance.";
+                if (stats.capsized)
+                    _dawnCapturesText.text = "El vuelco del kayak arrojó el cubo al mar.\n¡Afloja el freno y contrapesa con A/D la próxima vez!";
+                else if (stats.rodsBroken > 0)
+                    _dawnCapturesText.text = "Tu caña se partió durante la jornada.\nRepárala en la Lonja (o pide la Ayuda de la Cofradía si estás sin fondos).";
+                else
+                    _dawnCapturesText.text = "No se registraron capturas esta noche.\nPrueba a lanzar más lejos o ajustar el freno en el siguiente lance.";
             }
             else
             {
