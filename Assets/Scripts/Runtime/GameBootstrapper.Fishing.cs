@@ -39,8 +39,6 @@ namespace NightCast.Runtime
         private Image _lineImage;
         private RectTransform _lureIndicatorRect;
         private Image _lureIndicatorImage;
-        private RectTransform _rockHazardVisual;
-        private Image _rockHazardImage;
 
         // HUD elements (bajo FishingHudCanvas)
         private Text _clockText;
@@ -65,6 +63,7 @@ namespace NightCast.Runtime
         private RectTransform _egingTearMarker;
         private RectTransform _rockWarningBarRoot;
         private Slider _rockWarningBar;
+        private Text _rockWarningText;
         private RectTransform _kayakBalanceRoot;
         private Slider _kayakBalanceSlider;
         private Image _kayakBalanceFillImage;
@@ -124,6 +123,9 @@ namespace NightCast.Runtime
         private int _hudLastDistanceInt = -1;
         private int _hudLastBrakePct = -1;
         private int _hudLastKayakWarnState = -1;
+        private int _hudLastRockWarnState = -1;
+        private int _hudLastLureDangerState = -1;
+        private string _baseLureHintText = "";
 
         // =====================================================================
         // BUILD FISHING SCREEN (SUB-CANVAS AISLADOS + POOL SONDA)
@@ -141,17 +143,6 @@ namespace NightCast.Runtime
 
             _underwaterSonarCone = UIHelper.CreateCenteredSprite("SonarCone", stageRoot, UIHelper.GetSonarConeSprite(), new Vector2(360, 420), new Vector2(0.5f, 1f));
             _underwaterSonarCone.gameObject.SetActive(false);
-
-            _rockHazardVisual = UIHelper.CreateImagePanel("RockHazard", stageRoot, new Color(0.06f, 0.09f, 0.14f, 0.65f), 0.5f, 0.5f, 0.5f, 0.5f, false);
-            _rockHazardVisual.sizeDelta = new Vector2(320f, 90f);
-            _rockHazardVisual.anchoredPosition = new Vector2(-580f, -290f);
-            _rockHazardVisual.TryGetComponent(out _rockHazardImage);
-            Outline rockOut = _rockHazardVisual.gameObject.AddComponent<Outline>();
-            rockOut.effectColor = new Color(1f, 0.25f, 0.25f, 0.55f);
-            rockOut.effectDistance = new Vector2(2f, -2f);
-            Text rockLbl = UIHelper.CreateText("RockLbl", _rockHazardVisual, "▲ ROCAS SUMERGIDAS ▲", _font, 17, Vector2.zero, new Vector2(300, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
-            rockLbl.color = new Color(1f, 0.55f, 0.45f, 0.85f);
-            _rockHazardVisual.gameObject.SetActive(false);
 
             _waterRipple = UIHelper.CreateCenteredSprite("WaterRipple", stageRoot, UIHelper.GetCircleSprite(), new Vector2(44, 14), new Vector2(0.5f, 0.5f));
             if (_waterRipple.TryGetComponent(out Image rippleImg)) rippleImg.color = new Color(0.65f, 0.96f, 1f, 0.72f);
@@ -259,8 +250,8 @@ namespace NightCast.Runtime
             _rockWarningBarRoot = UIHelper.CreateHudBg("RockWarnRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -76), new Vector2(720, 30), new Color(0.18f, 0.04f, 0.04f, 0.9f), new Color(1f, 0.35f, 0.30f));
             _rockWarningBar = UIHelper.CreateSlider("RockWarnSlider", _rockWarningBarRoot, Vector2.zero, new Vector2(712, 22), new Color(1f, 0.30f, 0.25f));
             _rockWarningBar.minValue = 0f; _rockWarningBar.maxValue = 1f;
-            Text rwTxt = UIHelper.CreateText("RWTxt", _rockWarningBarRoot, "⚠ ROCE CON ROCAS SUMERGIDAS — ¡SUBE EL FRENO!", _font, 16, Vector2.zero, new Vector2(680, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
-            UIHelper.AddOutline(rwTxt, Color.black, 1.5f);
+            _rockWarningText = UIHelper.CreateText("RWTxt", _rockWarningBarRoot, "⚠ ¡ESTÁS A PUNTO DE ENROCAR! ¡SUBE EL FRENO!", _font, 16, Vector2.zero, new Vector2(680, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            UIHelper.AddOutline(_rockWarningText, Color.black, 1.5f);
             _rockWarningBarRoot.gameObject.SetActive(false);
 
             _kayakBalanceRoot = UIHelper.CreateHudBg("KayakBalRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -76), new Vector2(720, 32), new Color(0.05f, 0.14f, 0.18f, 0.92f), new Color(0.45f, 0.95f, 1f));
@@ -437,6 +428,8 @@ namespace NightCast.Runtime
             _hudLastDistanceInt = -1;
             _hudLastBrakePct = -1;
             _hudLastKayakWarnState = -1;
+            _hudLastRockWarnState = -1;
+            _hudLastLureDangerState = -1;
             _hudLastSonarLockState = -1;
         }
 
@@ -596,7 +589,6 @@ namespace NightCast.Runtime
             _sonarPanel.gameObject.SetActive(modality.UsesSonar);
             _underwaterSonarCone.gameObject.SetActive(modality.UsesSonar);
             _kayakSteerGroup.gameObject.SetActive(modality.UsesKayak);
-            _rockHazardVisual.gameObject.SetActive(modality.HasRockHazard);
             _combatHudGroup.gameObject.SetActive(false);
             _hookWindowRoot.gameObject.SetActive(false);
             _castGaugeRoot.gameObject.SetActive(false);
@@ -609,8 +601,14 @@ namespace NightCast.Runtime
 
         void IFishingSessionCallbacks.OnWorkingLureEntered(string label, string hint, string baitSpritePath)
         {
+            _baseLureHintText = hint;
+            _hudLastLureDangerState = -1;
             if (_lureGaugeLabel != null) _lureGaugeLabel.text = label;
-            if (_lureActionHint != null) _lureActionHint.text = hint;
+            if (_lureActionHint != null)
+            {
+                _lureActionHint.text = hint;
+                _lureActionHint.color = new Color(1f, 0.90f, 0.45f);
+            }
             if (_lureIndicatorImage != null) _lureIndicatorImage.sprite = UIHelper.LoadSprite(baitSpritePath, true);
             if (_lureGaugeRoot != null) _lureGaugeRoot.gameObject.SetActive(true);
         }
@@ -1014,17 +1012,37 @@ namespace NightCast.Runtime
                 _lureGaugeSlider.value = lure.GaugeValue;
                 if (_lureGaugeFillImage != null)
                 {
-                    if (modality.Location == FishingLocation.Espigon)
+                    if (lure.IsDanger)
                     {
-                        _lureGaugeFillImage.color = lure.IsDanger
-                            ? Color.Lerp(new Color(1f, 0.5f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f))
-                            : new Color(0.55f, 0.45f, 1f);
+                        _lureGaugeFillImage.color = Color.Lerp(new Color(1f, 0.45f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f));
+                    }
+                    else if (modality.Location == FishingLocation.Espigon)
+                    {
+                        _lureGaugeFillImage.color = new Color(0.55f, 0.45f, 1f);
                     }
                     else
                     {
-                        _lureGaugeFillImage.color = lure.IsActiveMove
-                            ? new Color(0.25f, 0.92f, 0.65f)
-                            : new Color(0.45f, 0.55f, 0.70f);
+                        _lureGaugeFillImage.color = lure.LureLife >= 0.72f
+                            ? new Color(0.32f, 1f, 0.65f)
+                            : (lure.IsActiveMove ? new Color(0.30f, 0.82f, 0.95f) : new Color(0.52f, 0.56f, 0.68f));
+                    }
+                }
+
+                int dangerState = lure.IsDanger ? 1 : 0;
+                if (dangerState != _hudLastLureDangerState && _lureActionHint != null)
+                {
+                    _hudLastLureDangerState = dangerState;
+                    if (lure.IsDanger)
+                    {
+                        _lureActionHint.text = modality.Location == FishingLocation.Espigon
+                            ? "⚠ ¡ESTÁS A PUNTO DE ENROCAR! ¡PULSA [E / Clic Izq.] YA!"
+                            : "⚠ ¡ESTÁS A PUNTO DE ENROCAR EN EL FONDO! ¡RECOGE O TIRA [E]!";
+                        _lureActionHint.color = new Color(1f, 0.42f, 0.30f);
+                    }
+                    else
+                    {
+                        _lureActionHint.text = _baseLureHintText;
+                        _lureActionHint.color = new Color(1f, 0.90f, 0.45f);
                     }
                 }
             }
@@ -1173,14 +1191,26 @@ namespace NightCast.Runtime
                 if (modality.HasRockHazard)
                 {
                     bool inRocks = _fishingSession.IsInRockZone;
-                    bool showRockWarn = inRocks || _fishingSession.Physics.RockAbrasion > 0.05f;
+                    bool nearRocks = _fishingSession.IsNearRockZone;
+                    bool showRockWarn = inRocks || nearRocks || _fishingSession.Physics.RockAbrasion > 0.05f;
                     if (_rockWarningBarRoot.gameObject.activeSelf != showRockWarn) _rockWarningBarRoot.gameObject.SetActive(showRockWarn);
-                    _rockWarningBar.value = _fishingSession.Physics.RockAbrasion;
-                    if (_rockHazardImage != null)
+                    if (showRockWarn)
                     {
-                        _rockHazardImage.color = inRocks
-                            ? Color.Lerp(new Color(0.45f, 0.06f, 0.06f, 0.8f), new Color(0.85f, 0.14f, 0.14f, 0.9f), Mathf.PingPong(Time.time * 12f, 1f))
-                            : new Color(0.06f, 0.09f, 0.14f, 0.65f);
+                        _rockWarningBar.value = inRocks || _fishingSession.Physics.RockAbrasion > 0.05f
+                            ? _fishingSession.Physics.RockAbrasion
+                            : 0.15f + Mathf.PingPong(Time.time * 0.45f, 0.15f);
+
+                        int rockState = (inRocks || _fishingSession.Physics.RockAbrasion > 0.05f) ? 2 : 1;
+                        if (rockState != _hudLastRockWarnState && _rockWarningText != null)
+                        {
+                            _hudLastRockWarnState = rockState;
+                            _rockWarningText.text = rockState == 2
+                                ? "⚠ ¡ENROCANDO! EL SEDAL ROZA LAS ROCAS — ¡SUBE EL FRENO YA!"
+                                : "⚠ ¡ESTÁS A PUNTO DE ENROCAR! ¡FRENA AL PEZ ANTES DE LAS ROCAS!";
+                            _rockWarningText.color = rockState == 2
+                                ? new Color(1f, 0.85f, 0.80f)
+                                : new Color(1f, 0.92f, 0.45f);
+                        }
                     }
                 }
 

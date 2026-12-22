@@ -50,10 +50,11 @@ namespace NightCast.Core
         public const float TentacleRecoveryRate = 1.4f;
         public const float TentacleWarningProgress = 0.20f;
 
-        // Rocas sumergidas (Niveles 2 y 3 — permite lances largos sin nacer ya en rocas)
+        // Rocas sumergidas (Niveles 2 y 3 — invisibles bajo el agua, aviso de enroque por proximidad)
         public const float RockAbrasionBaseRate = 0.72f;
         public const float RockMaxResistance = 0.90f;
         public const float RockRecoveryRate = 0.35f;
+        public const float RockProximityWarningMargin = 14f;
         public const float EspigonRockDistanceLimit = 92f;
         public const float AcantiladosRockDistanceLimit = 88f;
 
@@ -118,12 +119,21 @@ namespace NightCast.Core
         public const float EgingJerkLift = 0.32f;
         public const float EgingJerkSweetGain = 0.11f;
         public const float EgingJerkNormalGain = 0.03f;
-        public const float EgingAttractionNormal = 0.03f;
-        public const float EgingAttractionFrenzy = 0.055f;
-        public const float SpinningRetrieveSpeed = 4.6f;
-        public const float SpinningAttractionNormal = 0.065f;
-        public const float SpinningAttractionFrenzy = 0.11f;
-        public const float SpinningJerkGain = 0.085f;
+        public const float EgingAttractionNormal = 0.035f;
+        public const float EgingAttractionFrenzy = 0.065f;
+        public const float EgingMinAttractionToStrike = 0.18f;
+        public const float EgingMaxBiteRatePerSec = 0.28f;
+        public const float SpinningRetrieveSpeed = 4.4f;
+        public const float SpinningSinkSpeed = 0.16f;
+        public const float SpinningSwimLiftSpeed = 0.34f;
+        public const float SpinningSwimTargetDepth = 0.30f;
+        public const float SpinningJerkLift = 0.16f;
+        public const float SpinningLifeSteadyTarget = 0.54f;
+        public const float SpinningLifeDecayIdle = 0.28f;
+        public const float SpinningLifeDecayActive = 0.10f;
+        public const float SpinningJerkLifeGain = 0.28f;
+        public const float SpinningMaxBiteRatePerSec = 0.23f;
+        public const float LureDangerDepthThreshold = 0.72f;
         public const float SpinningMinCastDistance = 8f;
         public const float SpinningShoreStopDistance = 9f;
 

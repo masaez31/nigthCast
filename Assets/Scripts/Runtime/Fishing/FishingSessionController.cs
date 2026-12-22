@@ -94,6 +94,7 @@ namespace NightCast.Runtime.Fishing
         private bool _dawnWarningShown;
         private float _lastCastNorm = 0.5f;
         private float _slipWarningCooldown;
+        private float _rockAlertCooldown;
         private LureWorkState _lureState = LureWorkState.CreateInitial();
 
         public FishingSessionState State { get; private set; } = FishingSessionState.Idle;
@@ -121,6 +122,7 @@ namespace NightCast.Runtime.Fishing
         public bool IsFrenzyActive { get; private set; }
         public float FrenzyRemaining => _frenzyTimer.Remaining;
         public bool IsInRockZone { get; private set; }
+        public bool IsNearRockZone { get; private set; }
         public bool IsKayakTiltDanger => CoreMath.Abs(_physics.KayakTilt) > FishingBalanceConfig.KayakDangerTiltThreshold;
 
         public FishingSessionController(
@@ -186,6 +188,8 @@ namespace NightCast.Runtime.Fishing
             CastHoldTime = 0f;
             IsFrenzyActive = false;
             IsInRockZone = false;
+            IsNearRockZone = false;
+            _rockAlertCooldown = 0f;
             _bossMusicPlaying = false;
             _physics.ResetTensionState();
             _callbacks.OnCutLineArmChanged(false);
@@ -378,6 +382,8 @@ namespace NightCast.Runtime.Fishing
                 }
                 RodJerkAnim = FishingBalanceConfig.HookJerkAnimationStrength;
                 IsInRockZone = false;
+                IsNearRockZone = false;
+                _rockAlertCooldown = 0f;
                 _callbacks.OnStarliteStateChanged(false);
                 _callbacks.OnFightStarted(_currentFish.Species, _modality.UsesKayak);
 
@@ -531,6 +537,8 @@ namespace NightCast.Runtime.Fishing
             GameTimeHours = FishingBalanceConfig.NightStartHour;
             IsFrenzyActive = false;
             IsInRockZone = false;
+            IsNearRockZone = false;
+            _rockAlertCooldown = 0f;
             BrakeLevel = FishingBalanceConfig.InitialBrakeLevel;
             CurrentTension = 0f;
             NormalizedTension = 0f;
@@ -654,6 +662,8 @@ namespace NightCast.Runtime.Fishing
 
             _physics.ResetTensionState();
             IsInRockZone = false;
+            IsNearRockZone = false;
+            _rockAlertCooldown = 0f;
             _ambushTimer.Start(FishingBalanceConfig.AmbushInitialDelay);
             _callbacks.OnSplashBurst(GetCastWaterTarget(), 9, null);
 
@@ -723,6 +733,7 @@ namespace NightCast.Runtime.Fishing
         private void TickWorkingLure(FishingInputFrame input, float dt)
         {
             _callbacks.OnStarliteUpdated(false, false);
+            if (_rockAlertCooldown > 0f) _rockAlertCooldown -= dt;
 
             if (input.JerkPressed || (_modality.Location == FishingLocation.Espigon && input.PrimaryClicked))
             {
@@ -734,22 +745,28 @@ namespace NightCast.Runtime.Fishing
                 FishingBalanceConfig.WorkingLureShortCastMult,
                 FishingBalanceConfig.WorkingLureLongCastMult,
                 _lastCastNorm);
-            float prevAttraction = _lureState.Attraction;
             LureTickOutcome outcome = _modality.TickWorkingLure(ref _lureState, ref dist, IsFrenzyActive, input.PrimaryHeld, dt);
-            if (_lureState.Attraction > prevAttraction)
+            CastDistance = dist;
+
+            // Aviso tenso de enroque inminente (sin mostrar caja visible en el mar)
+            if (outcome == LureTickOutcome.Continue && _lureState.IsDanger && _rockAlertCooldown <= 0f)
             {
-                float gained = (_lureState.Attraction - prevAttraction) * lureCastScale;
-                _lureState.Attraction = CoreMath.Clamp01(prevAttraction + gained);
-                if (outcome == LureTickOutcome.TriggerBite && _lureState.Attraction < 1.0f)
-                {
-                    outcome = LureTickOutcome.Continue;
-                }
-                else if (outcome == LureTickOutcome.Continue && _lureState.Attraction >= 1.0f)
+                _rockAlertCooldown = 1.85f;
+                _callbacks.OnPlaySfx("sfx_bite_alert", 0.35f, 0.76f);
+                _callbacks.OnFloatingText("⚠ ¡ESTÁS A PUNTO DE ENROCAR!", new Color(1f, 0.45f, 0.22f), new Vector2(0, 125), 34, 1.4f);
+                _callbacks.OnFishingLog("⚠ ¡Estás a punto de enrocar en las rocas ocultas! Recoge o da un tirón [E].");
+            }
+
+            // Tirada probabilistica de picada en cada tick segun vida/atraccion, distancia y sedal
+            if (outcome == LureTickOutcome.Continue && _lureState.StrikeRatePerSec > 0f && _currentFish != null)
+            {
+                float lineBonus = 1.0f + _cachedLoadout.Line.bonusPicada;
+                float effectiveRate = _lureState.StrikeRatePerSec * lureCastScale * lineBonus;
+                if (_rng.NextFloat() < effectiveRate * dt)
                 {
                     outcome = LureTickOutcome.TriggerBite;
                 }
             }
-            CastDistance = dist;
 
             switch (outcome)
             {
@@ -757,8 +774,8 @@ namespace NightCast.Runtime.Fishing
                     LoseEquippedArtificialLure();
                     _callbacks.OnPlaySfx("sfx_line_snap", 0.75f, 0.85f);
                     _economyService.HandleEscapeOrBreak(_playerState);
-                    _callbacks.OnFishingLog("¡ENGANCHE EN LAS ROCAS DEL FONDO! Perdiste el pajarito.");
-                    _callbacks.OnFloatingText("¡ENGANCHE EN ROCA!", Color.red, new Vector2(0, 60), 46, 2.3f);
+                    _callbacks.OnFishingLog("¡ENROQUE EN LAS ROCAS DEL FONDO! Perdiste el señuelo.");
+                    _callbacks.OnFloatingText("¡ENROCADO EN ROCAS!", Color.red, new Vector2(0, 60), 46, 2.3f);
                     EndFight();
                     break;
 
@@ -992,17 +1009,30 @@ namespace NightCast.Runtime.Fishing
                 _loadoutDirty = true;
             }
 
-            // Rocas sumergidas (Niveles 2 y 3)
+            // Rocas sumergidas invisibles (Niveles 2 y 3 — aviso de tension antes de enrocar)
+            if (_rockAlertCooldown > 0f) _rockAlertCooldown -= dt;
             if (_modality.HasRockHazard)
             {
                 IsInRockZone = FishDistance > _modality.RockDistanceLimit;
+                IsNearRockZone = !IsInRockZone && FishDistance > (_modality.RockDistanceLimit - FishingBalanceConfig.RockProximityWarningMargin);
+
+                if ((IsNearRockZone || IsInRockZone) && _rockAlertCooldown <= 0f)
+                {
+                    _rockAlertCooldown = 2.6f;
+                    _callbacks.OnPlaySfx("sfx_bite_alert", 0.36f, IsInRockZone ? 0.72f : 0.85f);
+                    _callbacks.OnFloatingText(
+                        IsInRockZone ? "⚠ ¡ROZANDO ROCAS!" : "⚠ ¡A PUNTO DE ENROCAR!",
+                        IsInRockZone ? new Color(1f, 0.30f, 0.22f) : new Color(1f, 0.65f, 0.22f),
+                        new Vector2(0, 145), 34, 1.5f);
+                }
+
                 bool cutByRock = _physics.UpdateRockCollision(IsInRockZone, line.resistenciaRoce, dt);
                 if (cutByRock)
                 {
                     _currentNightStats.linesBroken++;
                     LoseEquippedArtificialLure();
                     _callbacks.OnPlaySfx("sfx_line_snap", 0.90f, 0.88f);
-                    _callbacks.OnFishingLog("¡ROCE CON ROCAS AFILADAS! El sedal se cortó contra el fondo. (Usa Fluorocarbono)");
+                    _callbacks.OnFishingLog("¡ENROQUE Y CORTE CONTRA ROCAS! El sedal se partió. (Usa Fluorocarbono o frena antes)");
                     _economyService.HandleEscapeOrBreak(_playerState);
                     _callbacks.OnFloatingText("¡CORTADO POR ROCAS!", Color.red, Vector2.zero, 46, 2.3f);
                     EndFight();
@@ -1012,6 +1042,7 @@ namespace NightCast.Runtime.Fishing
             else
             {
                 IsInRockZone = false;
+                IsNearRockZone = false;
             }
 
             // Estabilidad del Kayak (Nivel 4)
@@ -1157,6 +1188,7 @@ namespace NightCast.Runtime.Fishing
         {
             State = FishingSessionState.Resolution;
             IsInRockZone = false;
+            IsNearRockZone = false;
             CurrentTension = 0f;
             NormalizedTension = 0f;
             _ambushTimer.Cancel();
@@ -1185,6 +1217,7 @@ namespace NightCast.Runtime.Fishing
             CurrentTension = 0f;
             NormalizedTension = 0f;
             IsInRockZone = false;
+            IsNearRockZone = false;
             _physics.ResetTensionState();
             _cachedLoadout = _playerState.GetEquippedLoadout();
             _loadoutDirty = false;

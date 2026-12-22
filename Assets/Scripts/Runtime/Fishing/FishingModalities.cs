@@ -5,21 +5,23 @@ namespace NightCast.Runtime.Fishing
 {
     public struct LureWorkState
     {
-        public float Depth;        // 0 = superficie, 1 = rocas del fondo (Eging)
-        public float Attraction;   // 0..1 -> dispara picada
-        public float ActionSpeed;  // Velocidad activa de recogida (Spinning)
-        public float GaugeValue;   // Valor actual a mostrar en el slider
-        public bool IsDanger;      // Alerta roja (fondo rocoso en Eging)
-        public bool IsActiveMove;  // Recogida activa (Spinning)
+        public float Depth;            // 0 = superficie, 1 = rocas del fondo (enroque en Eging y Spinning)
+        public float Attraction;       // Acumulador de interes (Eging)
+        public float LureLife;         // 0..1 vida actual del senuelo (Spinning)
+        public float StrikeRatePerSec; // Tasa probabilistica de picada por segundo (Poisson)
+        public float GaugeValue;       // Valor actual a mostrar en el slider
+        public bool IsDanger;          // Alerta roja (a punto de enrocar en fondo)
+        public bool IsActiveMove;      // Recogida activa (Spinning)
 
         public static LureWorkState CreateInitial()
         {
             return new LureWorkState
             {
-                Depth = 0.25f,
+                Depth = 0.24f,
                 Attraction = 0f,
-                ActionSpeed = 0f,
-                GaugeValue = 0.25f,
+                LureLife = 0.20f,
+                StrikeRatePerSec = 0f,
+                GaugeValue = 0.24f,
                 IsDanger = false,
                 IsActiveMove = false
             };
@@ -202,31 +204,43 @@ namespace NightCast.Runtime.Fishing
         {
             state.Depth += dt * FishingBalanceConfig.EgingSinkSpeed;
             state.GaugeValue = Mathf.Clamp01(state.Depth);
-            state.IsDanger = state.Depth > 0.78f;
+            state.IsDanger = state.Depth > FishingBalanceConfig.LureDangerDepthThreshold;
             state.IsActiveMove = false;
 
             if (state.Depth >= 1.0f)
             {
+                state.StrikeRatePerSec = 0f;
                 return LureTickOutcome.SnaggedBottom;
             }
 
-            if (state.Depth >= FishingBalanceConfig.EgingSweetSpotMin && state.Depth <= FishingBalanceConfig.EgingSweetSpotMax)
+            bool inSweet = state.Depth >= FishingBalanceConfig.EgingSweetSpotMin && state.Depth <= FishingBalanceConfig.EgingSweetSpotMax;
+            if (inSweet)
             {
-                state.Attraction += dt * (isFrenzy ? FishingBalanceConfig.EgingAttractionFrenzy : FishingBalanceConfig.EgingAttractionNormal);
+                state.Attraction = Mathf.Clamp01(state.Attraction + dt * (isFrenzy ? FishingBalanceConfig.EgingAttractionFrenzy : FishingBalanceConfig.EgingAttractionNormal));
             }
 
-            return state.Attraction >= 1.0f ? LureTickOutcome.TriggerBite : LureTickOutcome.Continue;
+            if (state.Attraction >= FishingBalanceConfig.EgingMinAttractionToStrike && inSweet)
+            {
+                float frenzyMult = isFrenzy ? 1.70f : 1.0f;
+                state.StrikeRatePerSec = FishingBalanceConfig.EgingMaxBiteRatePerSec * state.Attraction * frenzyMult;
+            }
+            else
+            {
+                state.StrikeRatePerSec = 0f;
+            }
+
+            return LureTickOutcome.Continue;
         }
 
         public override JerkOutcome PerformJerk(ref LureWorkState state)
         {
             bool sweetSpot = state.Depth >= FishingBalanceConfig.EgingJerkSweetMin && state.Depth <= FishingBalanceConfig.EgingJerkSweetMax;
             state.Depth = Mathf.Max(0.12f, state.Depth - FishingBalanceConfig.EgingJerkLift);
-            state.Attraction += sweetSpot ? FishingBalanceConfig.EgingJerkSweetGain : FishingBalanceConfig.EgingJerkNormalGain;
+            state.Attraction = Mathf.Clamp01(state.Attraction + (sweetSpot ? FishingBalanceConfig.EgingJerkSweetGain : FishingBalanceConfig.EgingJerkNormalGain));
             state.GaugeValue = Mathf.Clamp01(state.Depth);
             return new JerkOutcome(
                 true,
-                sweetSpot ? "¡TIRÓN PERFECTO!" : "Tirón",
+                sweetSpot ? "¡TIRÓN PERFECTO! (+Prob.)" : "Tirón",
                 sweetSpot ? new Color(0.75f, 0.55f, 1f) : Color.cyan);
         }
 
@@ -258,36 +272,62 @@ namespace NightCast.Runtime.Fishing
 
         public override void GetLureHudText(out string label, out string hint, out string logMessage)
         {
-            label = "SPINNING — ACTIVIDAD DEL SEÑUELO";
-            hint = "Mantén Clic Izquierdo para recoger y pulsa [E] para dar vida al paseante";
-            logMessage = "Recoge activamente (Clic Izq) + tirones [E] para provocar ataques de depredadores.";
+            label = "SPINNING — VIDA DEL SEÑUELO (↑ PROBABILIDAD DE PICADA)";
+            hint = "Recoge (Clic Izq.) para que no se hunda + tirones [E] para dar vida al señuelo";
+            logMessage = "Recoge (Clic Izq.) para evitar enrocar y da tirones [E] para aumentar la probabilidad de ataque.";
         }
 
         public override LureTickOutcome TickWorkingLure(ref LureWorkState state, ref float castDistance, bool isFrenzy, bool primaryHeld, float dt)
         {
             if (primaryHeld)
             {
-                state.ActionSpeed = Mathf.MoveTowards(state.ActionSpeed, 1.0f, dt * 1.4f);
                 castDistance = Mathf.Max(FishingBalanceConfig.SpinningMinCastDistance, castDistance - dt * FishingBalanceConfig.SpinningRetrieveSpeed);
-                state.Attraction += dt * (isFrenzy ? FishingBalanceConfig.SpinningAttractionFrenzy : FishingBalanceConfig.SpinningAttractionNormal);
+                // Al recoger, el minnow nada a media agua y no toca el fondo
+                state.Depth = Mathf.MoveTowards(state.Depth, FishingBalanceConfig.SpinningSwimTargetDepth, dt * FishingBalanceConfig.SpinningSwimLiftSpeed);
+
+                if (state.LureLife < FishingBalanceConfig.SpinningLifeSteadyTarget)
+                {
+                    state.LureLife = Mathf.MoveTowards(state.LureLife, FishingBalanceConfig.SpinningLifeSteadyTarget, dt * 0.42f);
+                }
+                else
+                {
+                    // El extra de vida ganado con tirones [E] decae suavemente para premiar el ritmo activo
+                    state.LureLife = Mathf.MoveTowards(state.LureLife, FishingBalanceConfig.SpinningLifeSteadyTarget, dt * FishingBalanceConfig.SpinningLifeDecayActive);
+                }
             }
             else
             {
-                state.ActionSpeed = Mathf.MoveTowards(state.ActionSpeed, 0f, dt * 1.8f);
+                // Si dejas de recoger, el senuelo se hunde hacia las rocas ocultas del fondo
+                state.Depth += dt * FishingBalanceConfig.SpinningSinkSpeed;
+                state.LureLife = Mathf.Max(0f, state.LureLife - dt * FishingBalanceConfig.SpinningLifeDecayIdle);
             }
 
-            state.GaugeValue = Mathf.Clamp01(state.Attraction);
-            state.IsDanger = false;
+            state.IsDanger = state.Depth > FishingBalanceConfig.LureDangerDepthThreshold;
             state.IsActiveMove = primaryHeld;
+            state.GaugeValue = Mathf.Clamp01(state.LureLife);
 
-            if (state.Attraction >= 1.0f)
+            if (state.Depth >= 1.0f)
             {
-                return LureTickOutcome.TriggerBite;
+                state.StrikeRatePerSec = 0f;
+                return LureTickOutcome.SnaggedBottom;
             }
 
             if (castDistance <= FishingBalanceConfig.SpinningShoreStopDistance)
             {
+                state.StrikeRatePerSec = 0f;
                 return LureTickOutcome.RetrievedToShore;
+            }
+
+            // Picada probabilistica real: 0% si el senuelo esta muerto, mucho mayor al darle vida con [E]
+            if (state.LureLife < 0.12f)
+            {
+                state.StrikeRatePerSec = 0f;
+            }
+            else
+            {
+                float qualityFactor = 0.22f + 0.78f * (state.LureLife * state.LureLife);
+                float frenzyMult = isFrenzy ? 1.75f : 1.0f;
+                state.StrikeRatePerSec = FishingBalanceConfig.SpinningMaxBiteRatePerSec * qualityFactor * frenzyMult;
             }
 
             return LureTickOutcome.Continue;
@@ -295,9 +335,14 @@ namespace NightCast.Runtime.Fishing
 
         public override JerkOutcome PerformJerk(ref LureWorkState state)
         {
-            state.Attraction += FishingBalanceConfig.SpinningJerkGain;
-            state.GaugeValue = Mathf.Clamp01(state.Attraction);
-            return new JerkOutcome(true, "¡PASEANTE VIVO!", new Color(0.35f, 1f, 0.78f));
+            state.Depth = Mathf.Max(0.14f, state.Depth - FishingBalanceConfig.SpinningJerkLift);
+            state.LureLife = Mathf.Clamp01(state.LureLife + FishingBalanceConfig.SpinningJerkLifeGain);
+            state.GaugeValue = state.LureLife;
+            bool peakLife = state.LureLife >= 0.78f;
+            return new JerkOutcome(
+                true,
+                peakLife ? "¡PASEANTE VIVO! (+Prob.)" : "Tirón",
+                peakLife ? new Color(0.35f, 1f, 0.78f) : new Color(0.55f, 0.90f, 1f));
         }
 
         public override Vector2 GetCastWaterTarget(float castDistance, float kayakX)
@@ -307,6 +352,7 @@ namespace NightCast.Runtime.Fishing
         }
 
         public override Vector2 GetPlayerPosition() => new Vector2(745f, -106f);
+        public override float GetLureVisualSinkOffset(float lureDepth) => -lureDepth * 120f;
     }
 
     public sealed class KayakModality : FishingModalityBase
