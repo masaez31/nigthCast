@@ -23,7 +23,7 @@ Al tratarse de un desarrollo **100 % individual** bajo dispensa académica, **Mi
 | **4. GUI, HUD y Game Feel** | Flujo completo de 10 pantallas en 5 sub-Canvas, barra de tensión con umbrales, zona dorada de clavado, tarjeta trofeo, pausa/ajustes, caña curvada y clima | 20 h | 19,0 % |
 | **5. Integración, Refactor y Balanceo** | Refactorización en 3 fases (MVP, pooling VFX/sonda, dirty-checking HUD, compresión de assets), simulación Monte Carlo de economía y verificación Roslyn/Unity | 13 h | 12,4 % |
 | **6. Documentación, QA y Presentación** | Pruebas con usuarios reales, corrección de incidencias, póster A0 (XII Feria A&G), vídeo pitch, vídeo gameplay final y memorias | 10 h | 9,5 % |
-| **TOTAL** | **Versión final completa y verificada (`Night Cast v1.0`)** | **105 h** | **100 %** |
+| **TOTAL** | **Versión final completa y verificada (`Night Cast v1.1`)** | **105 h** | **100 %** |
 
 ---
 
@@ -33,7 +33,7 @@ Al tratarse de un desarrollo **100 % individual** bajo dispensa académica, **Mi
 La entrega preliminar cubría el núcleo de Nivel 1 (Playa) y una demostración básica. La versión final completa **el 100 % del alcance del GDD**:
 - **4 niveles jugables completos** con mecánicas exclusivas: Surfcasting (Playa), Eging con tirones rítmicos y desgarro de tentáculos (Espigón), Spinning con recogida activa, rocas sumergidas y saltos (Acantilados), y Alta Mar en Kayak con sonda circular, cono subacuático, tormenta eléctrica y vuelco lateral.
 - **Progresión integral:** 14 especies (4 *Reyes de la Noche*), 4 cañas, 4 carretes, 3 sedales, 5 cebos/señuelos, 3 licencias, prólogo/epílogo narrados, diálogos doblados de Mateo, Cuaderno de Capturas, Resumen del Amanecer y Modo Libre en el Muro de Honor.
-- **Ingeniería y rendimiento:** separación estricta `Core / Runtime / Juice`, Zero-Inspector Wiring, Object Pooling para VFX y blips de sonda, 0 asignaciones en frames estables de HUD, 0 errores/warnings en compilación Unity 6 y suite de 34 pruebas automatizadas de Core.
+- **Ingeniería y rendimiento:** separación estricta `Core / Runtime / Juice`, Zero-Inspector Wiring, Object Pooling para VFX y blips de sonda, 0 asignaciones en frames estables de HUD, 0 errores/warnings en compilación Unity 6 y suite de 43 pruebas automatizadas de Core.
 
 ### Desviaciones justificadas respecto al GDD original
 | Aspecto | GDD original | Versión final | Justificación técnica / de diseño |
