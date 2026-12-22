@@ -58,6 +58,7 @@ namespace NightCast.Runtime
         private Slider _fishStaminaBar;
         private Slider _tensionBar;
         private Text _tensionPercentText;
+        private Text _combatCoachText;
         private Text _distanceText;
         private Text _brakeText;
         private RectTransform _egingTearMarker;
@@ -77,12 +78,20 @@ namespace NightCast.Runtime
         // Cast / Lure Action Gauges
         private RectTransform _castGaugeRoot;
         private Slider _castGaugeSlider;
+        private Image _castGaugeFillImage;
         private Text _castGaugeText;
 
         private RectTransform _lureGaugeRoot;
         private Slider _lureGaugeSlider;
         private Image _lureGaugeFillImage;
+        private RectTransform _egingSweetBand;
+        private RectTransform _egingDangerBand;
+        private RectTransform _spinningOptimalBand;
+        private RectTransform _spinningDepthRow;
+        private Slider _spinningDepthSlider;
+        private Image _spinningDepthFillImage;
         private Text _lureGaugeLabel;
+        private Text _lureStatusText;
         private Text _lureActionHint;
 
         private RectTransform _hookWindowRoot;
@@ -125,6 +134,8 @@ namespace NightCast.Runtime
         private int _hudLastKayakWarnState = -1;
         private int _hudLastRockWarnState = -1;
         private int _hudLastLureDangerState = -1;
+        private int _hudLastLureCoachState = -1;
+        private int _hudLastCombatCoachState = -1;
         private string _baseLureHintText = "";
 
         // =====================================================================
@@ -208,53 +219,61 @@ namespace NightCast.Runtime
             UIHelper.StyleButton(fishMuteBtn, new Color(0.06f, 0.12f, 0.22f, 0.85f), new Color(0.35f, 0.72f, 0.95f));
 
             // --- CENTER-TOP COMBAT HUD ---
-            _combatHudGroup = UIHelper.CreateHudBg("CombatHud", hudRoot, 0.5f, 1f, new Vector2(0, -28), new Vector2(780, 206),
+            _combatHudGroup = UIHelper.CreateHudBg("CombatHud", hudRoot, 0.5f, 1f, new Vector2(0, -28), new Vector2(780, 232),
                 new Color(0.02f, 0.05f, 0.12f, 0.88f), new Color(0.40f, 0.85f, 1f, 0.85f));
 
-            _fishNameHudText = UIHelper.CreateText("FishNameHud", _combatHudGroup, "DORADA", _font, 26, new Vector2(-180, 78), new Vector2(390, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
+            _fishNameHudText = UIHelper.CreateText("FishNameHud", _combatHudGroup, "DORADA", _font, 25, new Vector2(-180, 90), new Vector2(390, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
             _fishNameHudText.color = new Color(1f, 0.92f, 0.45f);
 
-            _fishBehaviorHudText = UIHelper.CreateText("FishBehavHud", _combatHudGroup, "EMBESTIDA", _font, 22, new Vector2(190, 78), new Vector2(360, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
+            _fishBehaviorHudText = UIHelper.CreateText("FishBehavHud", _combatHudGroup, "EMBESTIDA", _font, 21, new Vector2(190, 90), new Vector2(360, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
             _fishBehaviorHudText.color = new Color(1f, 0.52f, 0.38f);
 
-            _fishStaminaBar = UIHelper.CreateSlider("FishStaminaBar", _combatHudGroup, new Vector2(0, 50), new Vector2(720, 12), new Color(0.38f, 0.86f, 1f));
+            _fishStaminaBar = UIHelper.CreateSlider("FishStaminaBar", _combatHudGroup, new Vector2(0, 62), new Vector2(720, 12), new Color(0.38f, 0.86f, 1f));
             _fishStaminaBar.minValue = 0f;
             _fishStaminaBar.maxValue = 1f;
 
-            _distanceText = UIHelper.CreateText("Distance", _combatHudGroup, "Distancia: 35m", _font, 23, new Vector2(-240, 22), new Vector2(240, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
-            _brakeText = UIHelper.CreateText("Brake", _combatHudGroup, "Freno: 50% [Rueda / W-S]", _font, 20, new Vector2(80, 22), new Vector2(340, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
+            _distanceText = UIHelper.CreateText("Distance", _combatHudGroup, "Distancia: 35m", _font, 22, new Vector2(-240, 36), new Vector2(240, 30), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
+            _brakeText = UIHelper.CreateText("Brake", _combatHudGroup, "Freno: 50% [Rueda / W-S]", _font, 20, new Vector2(80, 36), new Vector2(340, 30), new Vector2(0.5f, 0.5f), TextAnchor.MiddleRight, true);
             _brakeText.color = new Color(0.68f, 0.94f, 1f);
 
-            Button brakeDownBtn = UIHelper.CreateButton("BrakeDownBtn", _combatHudGroup, "-", _font, new Vector2(288, 22), new Vector2(40, 30), new Vector2(0.5f, 0.5f), 22);
+            Button brakeDownBtn = UIHelper.CreateButton("BrakeDownBtn", _combatHudGroup, "-", _font, new Vector2(288, 36), new Vector2(40, 28), new Vector2(0.5f, 0.5f), 22);
             brakeDownBtn.onClick.AddListener(() => _fishingSession?.AdjustBrake(-1f));
             UIHelper.StyleButton(brakeDownBtn, new Color(0.10f, 0.22f, 0.34f), new Color(0.45f, 0.88f, 1f));
 
-            Button brakeUpBtn = UIHelper.CreateButton("BrakeUpBtn", _combatHudGroup, "+", _font, new Vector2(338, 22), new Vector2(40, 30), new Vector2(0.5f, 0.5f), 22);
+            Button brakeUpBtn = UIHelper.CreateButton("BrakeUpBtn", _combatHudGroup, "+", _font, new Vector2(338, 36), new Vector2(40, 28), new Vector2(0.5f, 0.5f), 22);
             brakeUpBtn.onClick.AddListener(() => _fishingSession?.AdjustBrake(1f));
             UIHelper.StyleButton(brakeUpBtn, new Color(0.10f, 0.22f, 0.34f), new Color(0.45f, 0.88f, 1f));
 
-            _tensionBar = UIHelper.CreateSlider("TensionBar", _combatHudGroup, new Vector2(0, -24), new Vector2(720, 40));
+            _tensionBar = UIHelper.CreateSlider("TensionBar", _combatHudGroup, new Vector2(0, -4), new Vector2(720, 38));
             _tensionBar.minValue = 0f;
             _tensionBar.maxValue = 1.5f;
 
             // Marcadores visuales de umbrales fisicos (75% zona critica y 100% limite rotura)
-            UIHelper.CreateImagePanel("OptLimitMark", _tensionBar.transform, new Color(1f, 0.78f, 0.22f, 0.85f), 0.497f, 0f, 0.503f, 1f, false);
-            UIHelper.CreateImagePanel("BreakLimitMark", _tensionBar.transform, new Color(1f, 0.25f, 0.25f, 0.92f), 0.664f, 0f, 0.670f, 1f, false);
+            UIHelper.CreateImagePanel("OptLimitMark", _tensionBar.transform, new Color(1f, 0.78f, 0.22f, 0.90f), 0.497f, 0f, 0.503f, 1f, false);
+            UIHelper.CreateImagePanel("BreakLimitMark", _tensionBar.transform, new Color(1f, 0.25f, 0.25f, 0.95f), 0.664f, 0f, 0.670f, 1f, false);
+            Text optLbl = UIHelper.CreateText("Opt75Lbl", _tensionBar.transform, "75%", _font, 12, new Vector2(0f, -26f), new Vector2(48, 16), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            optLbl.color = new Color(1f, 0.84f, 0.35f, 0.90f);
+            Text brkLbl = UIHelper.CreateText("Brk100Lbl", _tensionBar.transform, "100%", _font, 12, new Vector2(120f, -26f), new Vector2(54, 16), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            brkLbl.color = new Color(1f, 0.40f, 0.35f, 0.95f);
 
-            _tensionPercentText = UIHelper.CreateText("TensionPct", _tensionBar.transform, "0%", _font, 22, Vector2.zero, new Vector2(260, 36), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _tensionPercentText = UIHelper.CreateText("TensionPct", _tensionBar.transform, "0%", _font, 21, Vector2.zero, new Vector2(260, 34), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(_tensionPercentText, Color.black, 2f);
 
             _egingTearMarker = UIHelper.CreateImagePanel("EgingTearMark", _tensionBar.transform, new Color(0.95f, 0.30f, 1f, 0.95f), 0.476f, 0f, 0.486f, 1f, false);
             _egingTearMarker.gameObject.SetActive(false);
 
-            _rockWarningBarRoot = UIHelper.CreateHudBg("RockWarnRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -76), new Vector2(720, 30), new Color(0.18f, 0.04f, 0.04f, 0.9f), new Color(1f, 0.35f, 0.30f));
+            _combatCoachText = UIHelper.CreateText("CombatCoach", _combatHudGroup, "✓ ZONA ÓPTIMA — MANTÉN CLIC IZQ. PARA RECOGER", _font, 18, new Vector2(0, -48), new Vector2(730, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _combatCoachText.color = new Color(0.35f, 1f, 0.60f);
+            UIHelper.AddOutline(_combatCoachText, Color.black, 1.5f);
+
+            _rockWarningBarRoot = UIHelper.CreateHudBg("RockWarnRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -88), new Vector2(720, 30), new Color(0.18f, 0.04f, 0.04f, 0.9f), new Color(1f, 0.35f, 0.30f));
             _rockWarningBar = UIHelper.CreateSlider("RockWarnSlider", _rockWarningBarRoot, Vector2.zero, new Vector2(712, 22), new Color(1f, 0.30f, 0.25f));
             _rockWarningBar.minValue = 0f; _rockWarningBar.maxValue = 1f;
             _rockWarningText = UIHelper.CreateText("RWTxt", _rockWarningBarRoot, "⚠ ¡ESTÁS A PUNTO DE ENROCAR! ¡SUBE EL FRENO!", _font, 16, Vector2.zero, new Vector2(680, 24), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             UIHelper.AddOutline(_rockWarningText, Color.black, 1.5f);
             _rockWarningBarRoot.gameObject.SetActive(false);
 
-            _kayakBalanceRoot = UIHelper.CreateHudBg("KayakBalRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -76), new Vector2(720, 32), new Color(0.05f, 0.14f, 0.18f, 0.92f), new Color(0.45f, 0.95f, 1f));
+            _kayakBalanceRoot = UIHelper.CreateHudBg("KayakBalRoot", _combatHudGroup, 0.5f, 0.5f, new Vector2(0, -88), new Vector2(720, 32), new Color(0.05f, 0.14f, 0.18f, 0.92f), new Color(0.45f, 0.95f, 1f));
             _kayakBalanceSlider = UIHelper.CreateSlider("KayakBalSlider", _kayakBalanceRoot, Vector2.zero, new Vector2(712, 22), new Color(0.35f, 0.95f, 0.72f));
             _kayakBalanceSlider.minValue = 0f; _kayakBalanceSlider.maxValue = 1f;
             if (_kayakBalanceSlider.fillRect != null) _kayakBalanceSlider.fillRect.TryGetComponent(out _kayakBalanceFillImage);
@@ -264,24 +283,56 @@ namespace NightCast.Runtime
 
             _combatHudGroup.gameObject.SetActive(false);
 
-            // --- CAST POWER BAR ---
-            _castGaugeRoot = UIHelper.CreateHudBg("CastGauge", hudRoot, 0.5f, 0.5f, new Vector2(0, -230), new Vector2(640, 76),
-                new Color(0.02f, 0.06f, 0.14f, 0.88f), new Color(0.45f, 0.92f, 1f));
-            _castGaugeText = UIHelper.CreateText("CastTxt", _castGaugeRoot, "POTENCIA DE LANCE: 0%", _font, 19, new Vector2(0, 18), new Vector2(610, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
-            _castGaugeSlider = UIHelper.CreateSlider("CastSlider", _castGaugeRoot, new Vector2(0, -14), new Vector2(580, 24), new Color(0.35f, 0.92f, 1f));
+            // --- CAST POWER BAR (con zonas visuales: Orilla | Medio | Profundo Dorado) ---
+            _castGaugeRoot = UIHelper.CreateHudBg("CastGauge", hudRoot, 0.5f, 0.5f, new Vector2(0, -230), new Vector2(660, 82),
+                new Color(0.02f, 0.06f, 0.14f, 0.90f), new Color(0.45f, 0.92f, 1f));
+            _castGaugeText = UIHelper.CreateText("CastTxt", _castGaugeRoot, "POTENCIA DE LANCE: 0%", _font, 19, new Vector2(0, 20), new Vector2(630, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _castGaugeSlider = UIHelper.CreateSlider("CastSlider", _castGaugeRoot, new Vector2(0, -14), new Vector2(600, 26), new Color(0.35f, 0.92f, 1f));
             _castGaugeSlider.minValue = 0f; _castGaugeSlider.maxValue = 100f;
+            if (_castGaugeSlider.fillRect != null) _castGaugeSlider.fillRect.TryGetComponent(out _castGaugeFillImage);
+            // Guia visual de zona profunda optima (>=75m)
+            UIHelper.CreateImagePanel("CastMidMark", _castGaugeSlider.transform, new Color(0.45f, 0.92f, 1f, 0.55f), 0.418f, 0f, 0.422f, 1f, false);
+            UIHelper.CreateImagePanel("CastDeepBand", _castGaugeSlider.transform, new Color(1f, 0.88f, 0.22f, 0.34f), 0.75f, 0f, 1f, 1f, false);
+            UIHelper.CreateImagePanel("CastDeepEdge", _castGaugeSlider.transform, new Color(1f, 0.92f, 0.35f, 0.92f), 0.748f, 0f, 0.754f, 1f, false);
             _castGaugeRoot.gameObject.SetActive(false);
 
-            // --- EGING / SPINNING LURE ACTION BAR ---
-            _lureGaugeRoot = UIHelper.CreateHudBg("LureGauge", hudRoot, 0.5f, 1f, new Vector2(0, -40), new Vector2(660, 124),
-                new Color(0.03f, 0.07f, 0.15f, 0.88f), new Color(0.82f, 0.45f, 1f, 0.85f));
-            _lureGaugeLabel = UIHelper.CreateText("LureLbl", _lureGaugeRoot, "PROFUNDIDAD PAJARITO", _font, 22, new Vector2(0, 38), new Vector2(620, 32), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
-            _lureGaugeSlider = UIHelper.CreateSlider("LureSlider", _lureGaugeRoot, new Vector2(0, 2), new Vector2(600, 28), new Color(0.65f, 0.45f, 1f));
+            // --- EGING / SPINNING LURE ACTION BAR (con guias visuales de zona optima y profundidad) ---
+            _lureGaugeRoot = UIHelper.CreateHudBg("LureGauge", hudRoot, 0.5f, 1f, new Vector2(0, -34), new Vector2(720, 154),
+                new Color(0.03f, 0.07f, 0.15f, 0.90f), new Color(0.82f, 0.45f, 1f, 0.85f));
+            _lureGaugeLabel = UIHelper.CreateText("LureLbl", _lureGaugeRoot, "PROFUNDIDAD PAJARITO", _font, 20, new Vector2(0, 54), new Vector2(680, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            _lureGaugeSlider = UIHelper.CreateSlider("LureSlider", _lureGaugeRoot, new Vector2(0, 18), new Vector2(650, 30), new Color(0.65f, 0.45f, 1f));
             _lureGaugeSlider.minValue = 0f; _lureGaugeSlider.maxValue = 1f;
             if (_lureGaugeSlider.fillRect != null) _lureGaugeSlider.fillRect.TryGetComponent(out _lureGaugeFillImage);
-            _lureActionHint = UIHelper.CreateText("LureHint", _lureGaugeRoot, "Pulsa [E] con ritmo para dar vida al señuelo", _font, 19, new Vector2(0, -34), new Vector2(620, 30), new Vector2(0.5f, 0.5f));
+
+            // Bandas de guia visual dentro de la barra de senuelo
+            _egingSweetBand = UIHelper.CreateImagePanel("EgingSweetBand", _lureGaugeSlider.transform, new Color(0.32f, 1f, 0.60f, 0.36f),
+                FishingBalanceConfig.EgingJerkSweetMin, 0f, FishingBalanceConfig.LureDangerDepthThreshold, 1f, false);
+            _egingDangerBand = UIHelper.CreateImagePanel("EgingDangerBand", _lureGaugeSlider.transform, new Color(1f, 0.22f, 0.22f, 0.45f),
+                FishingBalanceConfig.LureDangerDepthThreshold, 0f, 1f, 1f, false);
+            _spinningOptimalBand = UIHelper.CreateImagePanel("SpinOptBand", _lureGaugeSlider.transform, new Color(0.32f, 1f, 0.62f, 0.34f),
+                0.72f, 0f, 1f, 1f, false);
+
+            _lureStatusText = UIHelper.CreateText("LureStatusTxt", _lureGaugeSlider.transform, "", _font, 16, Vector2.zero, new Vector2(630, 26), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
+            UIHelper.AddOutline(_lureStatusText, Color.black, 1.5f);
+
+            // Mini-barra de profundidad visible en Spinning para anticipar si el minnow se hunde hacia las rocas
+            _spinningDepthRow = UIHelper.CreatePanel("SpinDepthRow", _lureGaugeRoot);
+            _spinningDepthRow.anchorMin = new Vector2(0.5f, 0.5f);
+            _spinningDepthRow.anchorMax = new Vector2(0.5f, 0.5f);
+            _spinningDepthRow.sizeDelta = new Vector2(650, 22);
+            _spinningDepthRow.anchoredPosition = new Vector2(0, -14);
+            Text sdLbl = UIHelper.CreateText("SDLbl", _spinningDepthRow, "PROFUNDIDAD:", _font, 13, new Vector2(-268, 0), new Vector2(114, 20), new Vector2(0.5f, 0.5f), TextAnchor.MiddleLeft, true);
+            sdLbl.color = new Color(0.75f, 0.90f, 1f);
+            _spinningDepthSlider = UIHelper.CreateSlider("SpinDepthSlider", _spinningDepthRow, new Vector2(56, 0), new Vector2(534, 14), new Color(0.35f, 0.80f, 1f));
+            _spinningDepthSlider.minValue = 0f; _spinningDepthSlider.maxValue = 1f;
+            if (_spinningDepthSlider.fillRect != null) _spinningDepthSlider.fillRect.TryGetComponent(out _spinningDepthFillImage);
+            UIHelper.CreateImagePanel("SpinDepthDanger", _spinningDepthSlider.transform, new Color(1f, 0.25f, 0.22f, 0.45f),
+                FishingBalanceConfig.LureDangerDepthThreshold, 0f, 1f, 1f, false);
+            _spinningDepthRow.gameObject.SetActive(false);
+
+            _lureActionHint = UIHelper.CreateText("LureHint", _lureGaugeRoot, "Pulsa [E] con ritmo para dar vida al señuelo", _font, 18, new Vector2(0, -48), new Vector2(680, 28), new Vector2(0.5f, 0.5f), TextAnchor.MiddleCenter, true);
             _lureActionHint.color = new Color(1f, 0.90f, 0.45f);
-            Button mobileJerkBtn = UIHelper.CreateButton("JerkBtn", _lureGaugeRoot, "TIRÓN [E]", _font, new Vector2(410, 0), new Vector2(150, 62), new Vector2(0.5f, 0.5f), 20);
+            Button mobileJerkBtn = UIHelper.CreateButton("JerkBtn", _lureGaugeRoot, "TIRÓN [E]", _font, new Vector2(445, 0), new Vector2(148, 62), new Vector2(0.5f, 0.5f), 20);
             mobileJerkBtn.onClick.AddListener(PerformRhythmicJerk);
             UIHelper.StyleButton(mobileJerkBtn, new Color(0.30f, 0.14f, 0.48f), new Color(0.85f, 0.55f, 1f));
             _lureGaugeRoot.gameObject.SetActive(false);
@@ -430,6 +481,8 @@ namespace NightCast.Runtime
             _hudLastKayakWarnState = -1;
             _hudLastRockWarnState = -1;
             _hudLastLureDangerState = -1;
+            _hudLastLureCoachState = -1;
+            _hudLastCombatCoachState = -1;
             _hudLastSonarLockState = -1;
         }
 
@@ -603,6 +656,12 @@ namespace NightCast.Runtime
         {
             _baseLureHintText = hint;
             _hudLastLureDangerState = -1;
+            _hudLastLureCoachState = -1;
+            bool isEging = _fishingSession.CurrentLocation == FishingLocation.Espigon;
+            if (_egingSweetBand != null) _egingSweetBand.gameObject.SetActive(isEging);
+            if (_egingDangerBand != null) _egingDangerBand.gameObject.SetActive(isEging);
+            if (_spinningOptimalBand != null) _spinningOptimalBand.gameObject.SetActive(!isEging);
+            if (_spinningDepthRow != null) _spinningDepthRow.gameObject.SetActive(!isEging);
             if (_lureGaugeLabel != null) _lureGaugeLabel.text = label;
             if (_lureActionHint != null)
             {
@@ -636,6 +695,7 @@ namespace NightCast.Runtime
             _hudLastFishId = "";
             _hudLastFishState = -1;
             _hudLastKayakWarnState = -1;
+            _hudLastCombatCoachState = -1;
         }
 
         void IFishingSessionCallbacks.OnFishSpeciesChanged(FishSpecies species)
@@ -965,11 +1025,23 @@ namespace NightCast.Runtime
                     _hudLastCastPct = castPct;
                     int estDist = Mathf.RoundToInt(Mathf.Clamp(_fishingSession.CastHoldTime, FishingBalanceConfig.CastMinDistance, FishingBalanceConfig.CastMaxDistance));
                     if (estDist >= 75)
-                        _castGaugeText.text = $"★ LANCE PROFUNDO ({estDist}m) — ¡Grandes piezas y Reyes!";
+                    {
+                        _castGaugeText.text = $"★ LANCE PROFUNDO ({estDist}m) — ¡ZONA ÓPTIMA PARA GRANDES PIEZAS!";
+                        _castGaugeText.color = new Color(1f, 0.92f, 0.35f);
+                        if (_castGaugeFillImage != null) _castGaugeFillImage.color = new Color(1f, 0.82f, 0.22f);
+                    }
                     else if (estDist >= 42)
-                        _castGaugeText.text = $"LANCE MEDIO ({estDist}m) — Zona intermedia";
+                    {
+                        _castGaugeText.text = $"✓ LANCE MEDIO ({estDist}m) — Sigue manteniendo para zona profunda";
+                        _castGaugeText.color = new Color(0.65f, 0.96f, 1f);
+                        if (_castGaugeFillImage != null) _castGaugeFillImage.color = new Color(0.35f, 0.92f, 1f);
+                    }
                     else
+                    {
                         _castGaugeText.text = $"LANCE CORTO ({estDist}m) — Orilla (piezas pequeñas)";
+                        _castGaugeText.color = new Color(0.82f, 0.88f, 0.95f);
+                        if (_castGaugeFillImage != null) _castGaugeFillImage.color = new Color(0.55f, 0.68f, 0.82f);
+                    }
                 }
             }
 
@@ -1009,16 +1081,30 @@ namespace NightCast.Runtime
             if (state == FishingSessionState.WorkingLure)
             {
                 var lure = _fishingSession.LureState;
+                bool isEging = modality.Location == FishingLocation.Espigon;
                 _lureGaugeSlider.value = lure.GaugeValue;
+
+                if (!isEging && _spinningDepthSlider != null)
+                {
+                    _spinningDepthSlider.value = Mathf.Clamp01(lure.Depth);
+                    if (_spinningDepthFillImage != null)
+                    {
+                        _spinningDepthFillImage.color = lure.IsDanger
+                            ? Color.Lerp(new Color(1f, 0.45f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f))
+                            : new Color(0.35f, 0.82f, 1f);
+                    }
+                }
+
                 if (_lureGaugeFillImage != null)
                 {
                     if (lure.IsDanger)
                     {
                         _lureGaugeFillImage.color = Color.Lerp(new Color(1f, 0.45f, 0f), Color.red, Mathf.PingPong(Time.time * 14f, 1f));
                     }
-                    else if (modality.Location == FishingLocation.Espigon)
+                    else if (isEging)
                     {
-                        _lureGaugeFillImage.color = new Color(0.55f, 0.45f, 1f);
+                        bool inSweet = lure.Depth >= FishingBalanceConfig.EgingJerkSweetMin && lure.Depth <= FishingBalanceConfig.LureDangerDepthThreshold;
+                        _lureGaugeFillImage.color = inSweet ? new Color(0.32f, 0.96f, 0.62f) : new Color(0.55f, 0.45f, 1f);
                     }
                     else
                     {
@@ -1028,13 +1114,64 @@ namespace NightCast.Runtime
                     }
                 }
 
+                int coachState;
+                if (isEging)
+                {
+                    if (lure.IsDanger) coachState = 10;
+                    else if (lure.Depth >= FishingBalanceConfig.EgingJerkSweetMin) coachState = 11;
+                    else coachState = 12;
+                }
+                else
+                {
+                    if (lure.IsDanger) coachState = 20;
+                    else if (lure.LureLife >= 0.72f) coachState = 21;
+                    else if (lure.IsActiveMove) coachState = 22;
+                    else coachState = 23;
+                }
+
+                if (coachState != _hudLastLureCoachState && _lureStatusText != null)
+                {
+                    _hudLastLureCoachState = coachState;
+                    switch (coachState)
+                    {
+                        case 10:
+                            _lureStatusText.text = "⚠ ¡ROCAS MUY CERCA! ¡TIRA AHORA!";
+                            _lureStatusText.color = Color.white;
+                            break;
+                        case 11:
+                            _lureStatusText.text = "★ ZONA VERDE ÓPTIMA — ¡PULSA [E / Clic Izq.] AHORA! ★";
+                            _lureStatusText.color = new Color(0.88f, 1f, 0.90f);
+                            break;
+                        case 12:
+                            _lureStatusText.text = "DEJA HUNDIR HASTA LA FRANJA VERDE...";
+                            _lureStatusText.color = new Color(0.82f, 0.92f, 1f);
+                            break;
+                        case 20:
+                            _lureStatusText.text = "⚠ ¡SE HUNDE A LAS ROCAS! ¡RECOGE YA!";
+                            _lureStatusText.color = Color.white;
+                            break;
+                        case 21:
+                            _lureStatusText.text = "★ ¡VIDA ÓPTIMA! MÁXIMA PROBABILIDAD DE ATAQUE ★";
+                            _lureStatusText.color = new Color(0.90f, 1f, 0.92f);
+                            break;
+                        case 22:
+                            _lureStatusText.text = "✓ RECOGIENDO BIEN — Pulsa [E] para llevarlo a zona verde";
+                            _lureStatusText.color = new Color(0.86f, 0.97f, 1f);
+                            break;
+                        default:
+                            _lureStatusText.text = "SEÑUELO QUIETO (hundiéndose) — Mantén Clic Izquierdo";
+                            _lureStatusText.color = new Color(1f, 0.86f, 0.50f);
+                            break;
+                    }
+                }
+
                 int dangerState = lure.IsDanger ? 1 : 0;
                 if (dangerState != _hudLastLureDangerState && _lureActionHint != null)
                 {
                     _hudLastLureDangerState = dangerState;
                     if (lure.IsDanger)
                     {
-                        _lureActionHint.text = modality.Location == FishingLocation.Espigon
+                        _lureActionHint.text = isEging
                             ? "⚠ ¡ESTÁS A PUNTO DE ENROCAR! ¡PULSA [E / Clic Izq.] YA!"
                             : "⚠ ¡ESTÁS A PUNTO DE ENROCAR EN EL FONDO! ¡RECOGE O TIRA [E]!";
                         _lureActionHint.color = new Color(1f, 0.42f, 0.30f);
@@ -1186,6 +1323,57 @@ namespace NightCast.Runtime
                 {
                     _hudLastBrakePct = brakeInt;
                     _brakeText.text = $"Freno: {brakeInt}% [Rueda / W-S]";
+                }
+
+                // Guia visual en directo durante el combate ("¿Lo estoy haciendo bien?")
+                int combatCoach;
+                bool cephWarn = fish.Species.esCefalopodo && _fishingSession.Physics.TentacleDangerProgress > FishingBalanceConfig.TentacleWarningProgress;
+                if (tensionPct >= 1.0f) combatCoach = 1;
+                else if (cephWarn) combatCoach = 2;
+                else if (tensionPct >= FishingBalanceConfig.OptimalTensionThreshold) combatCoach = 3;
+                else if (_fishingSession.IsBrakeSlipping) combatCoach = 4;
+                else if (fish.CurrentState == FishAI.FSMState.Fighting_Tired) combatCoach = _fishingSession.IsReelingEffectively ? 5 : 6;
+                else if (_fishingSession.IsReelingEffectively) combatCoach = 7;
+                else combatCoach = 8;
+
+                if (combatCoach != _hudLastCombatCoachState && _combatCoachText != null)
+                {
+                    _hudLastCombatCoachState = combatCoach;
+                    switch (combatCoach)
+                    {
+                        case 1:
+                            _combatCoachText.text = "☠ ¡PELIGRO DE ROTURA (>100%)! SUELTA CLIC IZQ. Y AFLOJA FRENO";
+                            _combatCoachText.color = new Color(1f, 0.32f, 0.28f);
+                            break;
+                        case 2:
+                            _combatCoachText.text = "⚠ ¡TENTÁCULOS AL LÍMITE! AFLOJA FRENO PARA NO DESGARRAR";
+                            _combatCoachText.color = new Color(0.95f, 0.45f, 1f);
+                            break;
+                        case 3:
+                            _combatCoachText.text = "⚠ ZONA CRÍTICA (>75%): DESGASTE RÁPIDO — SUELTA O BAJA FRENO";
+                            _combatCoachText.color = new Color(1f, 0.72f, 0.22f);
+                            break;
+                        case 4:
+                            _combatCoachText.text = "⚠ EL CARRETE PATINA — SUBE EL FRENO [W / Rueda / +]";
+                            _combatCoachText.color = new Color(1f, 0.80f, 0.28f);
+                            break;
+                        case 5:
+                            _combatCoachText.text = "★ ¡GENIAL! PEZ FATIGADO — RECOGIENDO A MÁXIMA VELOCIDAD ★";
+                            _combatCoachText.color = new Color(0.35f, 1f, 0.62f);
+                            break;
+                        case 6:
+                            _combatCoachText.text = "★ ¡PEZ FATIGADO! MANTÉN CLIC IZQ. PARA ACERCARLO RÁPIDO ★";
+                            _combatCoachText.color = new Color(1f, 0.92f, 0.35f);
+                            break;
+                        case 7:
+                            _combatCoachText.text = "✓ ¡MUY BIEN! ZONA ÓPTIMA — AGOTANDO Y ACERCANDO AL PEZ";
+                            _combatCoachText.color = new Color(0.35f, 1f, 0.62f);
+                            break;
+                        default:
+                            _combatCoachText.text = "✓ ZONA SEGURA — MANTÉN CLIC IZQ. PARA RECOGER";
+                            _combatCoachText.color = new Color(0.58f, 0.94f, 1f);
+                            break;
+                    }
                 }
 
                 if (modality.HasRockHazard)

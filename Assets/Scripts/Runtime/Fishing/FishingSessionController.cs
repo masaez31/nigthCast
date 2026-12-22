@@ -123,6 +123,8 @@ namespace NightCast.Runtime.Fishing
         public float FrenzyRemaining => _frenzyTimer.Remaining;
         public bool IsInRockZone { get; private set; }
         public bool IsNearRockZone { get; private set; }
+        public bool IsReelingEffectively { get; private set; }
+        public bool IsBrakeSlipping { get; private set; }
         public bool IsKayakTiltDanger => CoreMath.Abs(_physics.KayakTilt) > FishingBalanceConfig.KayakDangerTiltThreshold;
 
         public FishingSessionController(
@@ -1087,11 +1089,14 @@ namespace NightCast.Runtime.Fishing
             if (_slipWarningCooldown > 0f) _slipWarningCooldown -= dt;
             bool optimalZone = tensionPct < FishingBalanceConfig.OptimalTensionThreshold;
             bool isTired = _currentFish.CurrentState == FishAI.FSMState.Fighting_Tired;
+            IsReelingEffectively = false;
+            IsBrakeSlipping = false;
 
             if (BrakeLevel < FishingBalanceConfig.MinBrakeToEngageDrag)
             {
                 float runAway = (_currentFish.Species.fuerzaBase / 24f) * 1.25f;
                 FishDistance += dt * CoreMath.Clamp(runAway, 3.0f, 14.0f);
+                IsBrakeSlipping = input.PrimaryHeld;
                 if (input.PrimaryHeld && _slipWarningCooldown <= 0f)
                 {
                     _slipWarningCooldown = 2.0f;
@@ -1106,6 +1111,7 @@ namespace NightCast.Runtime.Fishing
 
                 if (optimalZone && input.PrimaryHeld && (isTired || holdRatio >= FishingBalanceConfig.MinEffectiveBrakeRatio))
                 {
+                    IsReelingEffectively = true;
                     float speedFactor = isTired
                         ? (1.35f * CoreMath.Min(1f, BrakeLevel / 0.30f))
                         : CoreMath.Min(1f, ((holdRatio - FishingBalanceConfig.MinEffectiveBrakeRatio) / 0.55f) + 0.25f);
@@ -1116,10 +1122,14 @@ namespace NightCast.Runtime.Fishing
                 {
                     float runAway = (_currentFish.Species.fuerzaBase / 28f) * CoreMath.Max(0.25f, 1.20f - BrakeLevel);
                     FishDistance += dt * CoreMath.Clamp(runAway, 2.2f, 12.5f);
-                    if (input.PrimaryHeld && optimalZone && holdRatio < FishingBalanceConfig.MinEffectiveBrakeRatio && _slipWarningCooldown <= 0f)
+                    if (input.PrimaryHeld && optimalZone && holdRatio < FishingBalanceConfig.MinEffectiveBrakeRatio)
                     {
-                        _slipWarningCooldown = 2.5f;
-                        _callbacks.OnFishingLog("Freno demasiado flojo: ¡el pez saca hilo! Sube el freno [W / Rueda] con cuidado.");
+                        IsBrakeSlipping = true;
+                        if (_slipWarningCooldown <= 0f)
+                        {
+                            _slipWarningCooldown = 2.5f;
+                            _callbacks.OnFishingLog("Freno demasiado flojo: ¡el pez saca hilo! Sube el freno [W / Rueda] con cuidado.");
+                        }
                     }
                 }
             }
@@ -1189,6 +1199,8 @@ namespace NightCast.Runtime.Fishing
             State = FishingSessionState.Resolution;
             IsInRockZone = false;
             IsNearRockZone = false;
+            IsReelingEffectively = false;
+            IsBrakeSlipping = false;
             CurrentTension = 0f;
             NormalizedTension = 0f;
             _ambushTimer.Cancel();
