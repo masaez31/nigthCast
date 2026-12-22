@@ -977,12 +977,20 @@ namespace NightCast.Runtime.UI
             _player.demoUnlockAll = !_player.demoUnlockAll;
             if (_player.demoUnlockAll)
             {
-                if (_player.GetBaitStock("bait_pajarito") == 0) _player.SetBaitStock("bait_pajarito", 3);
-                if (_player.GetBaitStock("bait_minnow") == 0) _player.SetBaitStock("bait_minnow", 3);
-                if (_player.GetBaitStock("bait_jig") == 0) _player.SetBaitStock("bait_jig", 3);
+                _economyService.UnlockAllForExhibition(_player);
+                if (_statusText != null)
+                {
+                    _statusText.color = new Color(1f, 0.88f, 0.35f);
+                    _statusText.text = "★ MODO EXHIBICIÓN ON — ¡Todo desbloqueado! (4 zonas, equipo completo, bestiario y €1500)";
+                }
+            }
+            else if (_statusText != null)
+            {
+                _statusText.color = new Color(0.68f, 0.92f, 1f);
+                _statusText.text = _economyService.GetNextObjectiveText(_player);
             }
             EventBus<SaveRequestedEvent>.Raise(new SaveRequestedEvent(false));
-            EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_coin_shop", 0.6f, 1.2f));
+            EventBus<PlaySfxEvent>.Raise(new PlaySfxEvent("sfx_catch_fanfare", 0.65f, 1.1f));
             Refresh(_player);
         }
 

@@ -148,6 +148,11 @@ namespace NightCast.Runtime.Fishing
             failureReason = "";
             _playerState = playerState;
 
+            if (_playerState.demoUnlockAll)
+            {
+                _economyService.EquipOptimalLoadoutForLocation(_playerState, location);
+            }
+
             RodData rod = _playerState.GetEquippedRodWithDurability();
             if (rod.durabilidadActual <= 0.1f)
             {

@@ -344,5 +344,105 @@ namespace NightCast.Core
 
             return "OBJETIVO FINAL: Navega con la sonda en Alta Mar (N4) y captura a El Coloso del Abismo (Atún Rojo Gigante).";
         }
+
+        /// <summary>
+        /// Desbloquea todo el contenido del juego para el Modo Exhibicion (4 zonas, todo el equipo
+        /// al 100%, 10 uds de cada cebo/senuelo, licencias, bestiario completo y 1500 EUR de fondos).
+        /// </summary>
+        public void UnlockAllForExhibition(PlayerState player)
+        {
+            if (player == null) return;
+
+            player.demoUnlockAll = true;
+            if (player.dinero < 1500) player.dinero = 1500;
+            if (player.reputacionXP < 600) player.reputacionXP = 600;
+
+            for (int i = 0; i < GameCatalog.Rods.Length; i++)
+            {
+                var r = GameCatalog.Rods[i];
+                if (!player.ownedRodIds.Contains(r.id)) player.ownedRodIds.Add(r.id);
+                player.SetRodDurability(r.id, r.durabilidadMax);
+            }
+
+            for (int i = 0; i < GameCatalog.Reels.Length; i++)
+            {
+                var r = GameCatalog.Reels[i];
+                if (!player.ownedReelIds.Contains(r.id)) player.ownedReelIds.Add(r.id);
+            }
+
+            for (int i = 0; i < GameCatalog.Lines.Length; i++)
+            {
+                var l = GameCatalog.Lines[i];
+                if (!player.ownedLineIds.Contains(l.id)) player.ownedLineIds.Add(l.id);
+            }
+
+            for (int i = 0; i < GameCatalog.Baits.Length; i++)
+            {
+                var b = GameCatalog.Baits[i];
+                if (player.GetBaitStock(b.id) < 10) player.SetBaitStock(b.id, 10);
+            }
+
+            for (int i = 0; i < GameCatalog.Licenses.Length; i++)
+            {
+                var lic = GameCatalog.Licenses[i];
+                if (!player.ownedLicenseIds.Contains(lic.id)) player.ownedLicenseIds.Add(lic.id);
+            }
+
+            for (int i = 0; i < GameCatalog.Species.Length; i++)
+            {
+                var sp = GameCatalog.Species[i];
+                var rec = player.GetOrCreateRecord(sp.id);
+                if (!rec.discovered)
+                {
+                    rec.discovered = true;
+                    rec.count = 1;
+                    rec.maxWeight = CoreMath.Lerp(sp.pesoMin, sp.pesoMax, 0.65f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Equipa automaticamente el aparejo optimo para la zona seleccionada cuando esta activo el Modo Exhibicion.
+        /// </summary>
+        public void EquipOptimalLoadoutForLocation(PlayerState player, FishingLocation location)
+        {
+            if (player == null) return;
+            switch (location)
+            {
+                case FishingLocation.Playa:
+                    player.equippedRodId = "rod_basica";
+                    player.equippedReelId = "reel_surf";
+                    player.equippedLineId = "line_mono";
+                    player.equippedBaitId = "bait_gambon";
+                    break;
+                case FishingLocation.Espigon:
+                    player.equippedRodId = "rod_eging";
+                    player.equippedReelId = "reel_spinning";
+                    player.equippedLineId = "line_fluoro";
+                    player.equippedBaitId = "bait_pajarito";
+                    break;
+                case FishingLocation.Acantilados:
+                    player.equippedRodId = "rod_carbono";
+                    player.equippedReelId = "reel_spinning";
+                    player.equippedLineId = "line_fluoro";
+                    player.equippedBaitId = "bait_minnow";
+                    break;
+                default:
+                    player.equippedRodId = "rod_kayak";
+                    player.equippedReelId = "reel_heavy";
+                    player.equippedLineId = "line_pe";
+                    player.equippedBaitId = "bait_jig";
+                    break;
+            }
+            RodData rod = GameCatalog.GetRod(player.equippedRodId);
+            if (player.GetRodDurability(rod.id) <= 10f)
+            {
+                player.SetRodDurability(rod.id, rod.durabilidadMax);
+            }
+            if (player.GetBaitStock(player.equippedBaitId) <= 0)
+            {
+                player.SetBaitStock(player.equippedBaitId, 10);
+            }
+        }
     }
 }
